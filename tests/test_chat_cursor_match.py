@@ -85,3 +85,12 @@ def test_credits_also_reach_the_status_bar():
 def test_translucent_cursor_values_are_composited_into_opaque_tokens():
     assert '"field": "#202020"' in TOKENS and '"hairline": "#282828"' in TOKENS
     assert '"text": "#f0f0f0"' in TOKENS
+
+
+def test_slash_and_mention_lists_are_one_compact_line_with_a_neutral_highlight():
+    assert "var(--accent-soft)" not in WEBKIT[WEBKIT.index(".chat-mention-item.active"):WEBKIT.index("Message enter animation")]
+    row = WEBKIT[WEBKIT.index(".chat-command-item {"):]
+    row = row[:row.index("}")]
+    assert "display: flex" in row and "display: block" not in row
+    assert 'chat-command-label {\n    display: none;' in WEBKIT
+    assert ".chat-command-item.active, .chat-mention-item.active" in CSS

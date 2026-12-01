@@ -175,7 +175,10 @@ html[data-zenvi-webkit="1"] .flex.items-center.gap-1\.5 > *:first-child {
 
 /* Command palette: avoid CSS grid */
 html[data-zenvi-webkit="1"] .chat-command-item {
-    display: block;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-align-items: center;
+    align-items: center;
     width: 100%;
 }
 html[data-zenvi-webkit="1"] .chat-command-palette {
@@ -183,7 +186,9 @@ html[data-zenvi-webkit="1"] .chat-command-palette {
 }
 html[data-zenvi-webkit="1"] .chat-command-item > span {
     display: block;
-    margin-bottom: 2px;
+}
+html[data-zenvi-webkit="1"] .chat-command-item > .chat-command-label {
+    display: none;
 }
 html[data-zenvi-webkit="1"] .chat-mention-item {
     display: -webkit-flex;
@@ -201,11 +206,11 @@ html[data-zenvi-webkit="1"] .chat-mention-item:hover {
     background: var(--chat-button-bg, #1f1f1f);
 }
 html[data-zenvi-webkit="1"] .chat-mention-item.active {
-    background: var(--accent-soft);
+    background: var(--chat-border-strong);
 }
 
 html[data-zenvi-webkit="1"] .chat-command-item.active {
-    background: var(--accent-soft) !important;
+    background: var(--chat-border-strong) !important;
 }
 
 /* Message enter animation — vendor prefixed */
