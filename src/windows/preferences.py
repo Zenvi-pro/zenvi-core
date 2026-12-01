@@ -634,16 +634,30 @@ class Preferences(QDialog):
             return
         self.navList = QListWidget(self)
         self.navList.setObjectName("prefsNav")
-        self.navList.setFixedWidth(px(188))
         self.navList.setFocusPolicy(Qt.NoFocus)
         self.navList.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # Like Cursor's settings: the search box sits above the category list in one left column
+        from qt_api import QShortcut, QVBoxLayout
+        side = QWidget(self)
+        side.setObjectName("prefsSide")
+        side.setFixedWidth(px(235))
+        column = QVBoxLayout(side)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(px(8))
+        layout.removeWidget(self.txtSearch)
+        self.txtSearch.setPlaceholderText(get_app()._tr("Search settings") + "  Ctrl+F")
+        column.addWidget(self.txtSearch)
+        column.addWidget(self.navList, 1)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(12)
+        row.setSpacing(px(12))
         layout.removeWidget(self.tabCategories)
-        row.addWidget(self.navList)
+        row.addWidget(side)
         row.addWidget(self.tabCategories, 1)
-        layout.insertLayout(index, row)
+        layout.insertLayout(0, row)  # above the Restore Defaults row, whatever was removed before it
+        find = QShortcut(QKeySequence.Find, self)
+        find.setContext(Qt.WidgetWithChildrenShortcut)
+        find.activated.connect(self.focus_search)
         self.tabCategories.tabBar().hide()
         self.navList.currentRowChanged.connect(self._nav_row_changed)
         self.tabCategories.currentChanged.connect(self._tab_changed_for_nav)
@@ -657,6 +671,21 @@ class Preferences(QDialog):
             self.resize(min(1400, max(900, int(window.width() * 0.7))), min(960, max(620, int(window.height() * 0.8))))
         else:
             self.resize(1040, 720)
+
+    def focus_search(self):
+        self.txtSearch.setFocus()
+        self.txtSearch.selectAll()
+
+    def embed(self):
+        """Become a page inside the main window (a tab in the preview area) instead of a popup dialog.
+
+        Escape and the tab's close button end it the same way the dialog's Close did (the finished signal).
+        """
+        self.setWindowFlags(Qt.Widget)
+        self.setMinimumSize(0, 0)
+        self.setSizeGripEnabled(False)
+        self.buttonBox.hide()  # the tab's close button replaces the dialog's Close
+        self._embedded = True
 
     def _sync_category_nav(self):
         nav = getattr(self, "navList", None)

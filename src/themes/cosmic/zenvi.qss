@@ -453,6 +453,20 @@ QMessageBox QLabel#qt_msgbox_label { padding: 2px 4px; }
 QMessageBox QPushButton { min-width: 76px; }
 
 /* ── Preferences: category list on the left, like Cursor's settings ───────── */
+/* Pages opened in the preview area (Settings): square editor tabs like the chat's, the preview is the first tab */
+QWidget#pageTabs { background: {bg}; border-bottom: 1px solid {hairline}; }
+QFrame#pageTab { background: {bg}; border: none; border-right: 1px solid {hairline}; }
+QFrame#pageTab[active="true"] { background: {surface}; }
+QPushButton#pageTabLabel { background: transparent; border: none; border-radius: 0; color: {text_faint};
+    font-size: {font_ui}; padding: 0 12px; min-height: 35px; text-align: left; }
+QPushButton#pageTabLabel:hover { color: {text}; background: transparent; }
+QFrame#pageTab[active="true"] QPushButton#pageTabLabel { color: {text}; }
+QToolButton#pageTabClose { background: transparent; border: none; border-radius: {radius}; color: {text_faint};
+    font-size: {font_ui}; padding: 0 6px; margin: 0 6px 0 0; min-width: 14px; }
+QToolButton#pageTabClose:hover { background: {hover}; color: {text}; }
+QLineEdit#txtSearch { min-height: 26px; max-height: 26px; padding: 0 8px; background: {field}; border: 1px solid {hairline}; border-radius: {radius}; }
+QWidget#prefsSide { background: transparent; }
+
 /* Settings, as Cursor draws them: a borderless 12px card filled with text at 4% over the panel, 12px/14px rows,
    a rule inset 12px between rows, a 17px page title and 12px muted section headings. */
 QLabel#prefPageTitle { color: {text}; font-size: {font_title}; font-weight: 500; padding: 8px 2px 4px 2px; }
@@ -478,7 +492,8 @@ QListWidget#prefsNav {
 }
 QListWidget#prefsNav::item {
     color: {text_muted};
-    padding: 5px 8px;
+    padding: 4px 8px;
+    min-height: 18px;
     margin: 0 0 1px 0;
     border-radius: {radius};
     font-size: {font_small};

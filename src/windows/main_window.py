@@ -79,6 +79,7 @@ from classes.thumbnail import httpThumbnailServerThread, httpThumbnailException
 from classes.timeline import TimelineSync
 from classes.docking import DockingMixin
 from themes.manager import ThemeName
+from themes.cosmic.tokens import px as tokens_px
 from windows.models.effects_model import EffectsModel
 from windows.models.emoji_model import EmojisModel
 from windows.models.files_model import FilesModel
@@ -1607,6 +1608,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionExportVideo_trigger(self, checked=True):
         # show window
         from windows.export import Export
+        if self.open_dialog_page("export", get_app()._tr("Export"), Export):
+            return  # open as a tab; the dialog finishes (and closes its tab) on its own
         win = Export()
         # Run the dialog event loop - blocking interaction on this window during this time
         result = win.exec_()
@@ -1652,8 +1655,179 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         # Update the preview
         self.refreshFrameSignal.emit()
 
+    # ── Pages in the preview area (Settings opens here as a tab, like Cursor's Settings tab) ──────────────────────
+
+    def _install_preview_pages(self):
+        """Let the preview area hold more than the preview: a tab strip above a stack, preview first.
+
+        The strip stays hidden until a page is opened, so the preview looks and behaves exactly as before.
+        """
+        if getattr(self, "previewStack", None) is not None:
+            return
+        dock = getattr(self, "dockVideo", None)
+        contents = dock.widget() if dock is not None else None
+        if contents is None:
+            return
+        try:
+            from qt_api import QStackedWidget, QVBoxLayout
+            from windows.page_tabs import PageTabs
+
+            host = QWidget(dock)
+            host.setObjectName("previewPages")
+            layout = QVBoxLayout(host)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            self.pageTabs = PageTabs(host)
+            self.previewStack = QStackedWidget(host)
+            layout.addWidget(self.pageTabs)
+            layout.addWidget(self.previewStack, 1)
+            self.previewStack.addWidget(contents)
+            dock.setWidget(host)
+            self.pageTabs.add_tab(get_app()._tr("Preview"), closable=False)
+            self.pageTabs.set_current(0)
+            self.pageTabs.hide()
+            self._page_widgets = [contents]
+            self._open_pages = {}
+            self.pageTabs.currentChanged.connect(self._show_page_index)
+            self.pageTabs.closeRequested.connect(self._request_close_index)
+        except Exception:
+            log.error("Could not set up the preview pages; Settings will open as a dialog", exc_info=True)
+            self.previewStack = None
+
+    def preview_pages_ready(self):
+        return getattr(self, "previewStack", None) is not None
+
+    def open_page(self, key, title, widget, on_closed=None):
+        """Open *widget* as a tab in the preview area (or select it if *key* is already open)."""
+        existing = self._open_pages.get(key)
+        if existing is not None:
+            self._select_page(existing["widget"])
+            return existing["widget"]
+        self.previewStack.addWidget(widget)
+        self._page_widgets.append(widget)
+        self.pageTabs.add_tab(title, closable=True)
+        self._open_pages[key] = {"widget": widget, "on_closed": on_closed}
+        self._select_page(widget)
+        self._grow_preview_area(True)
+        return widget
+
+    def _grow_preview_area(self, grow):
+        """Give an open page most of the height (the timeline shrinks to its minimum) so a whole settings or export
+        form is visible, and put the split back when the last page closes."""
+        video = getattr(self, "dockVideo", None)
+        timeline = getattr(self, "dockTimeline", None)
+        if video is None or timeline is None:
+            return
+        if grow and getattr(self, "_split_before_pages", None) is None:
+            if video.isFloating() or timeline.isFloating() or not timeline.isVisible():
+                return
+            self._split_before_pages = (video.height(), timeline.height())
+            keep = max(timeline.minimumSizeHint().height(), tokens_px(150))
+            self.resizeDocks([video, timeline], [video.height() + timeline.height() - keep, keep], Qt.Vertical)
+        elif not grow and getattr(self, "_split_before_pages", None):
+            video_height, timeline_height = self._split_before_pages
+            self._split_before_pages = None
+            self.resizeDocks([video, timeline], [video_height, timeline_height], Qt.Vertical)
+
+    def close_page(self, widget):
+        if widget in self._page_widgets:
+            self._close_page_index(self._page_widgets.index(widget))
+
+    def _select_page(self, widget):
+        index = self._page_widgets.index(widget)
+        self.pageTabs.set_current(index)
+        self.previewStack.setCurrentWidget(widget)
+        self.pageTabs.setVisible(len(self._page_widgets) > 1)
+
+    def _show_page_index(self, index):
+        if 0 <= index < len(self._page_widgets):
+            self.previewStack.setCurrentWidget(self._page_widgets[index])
+
+    def _request_close_index(self, index):
+        """The tab's close button: a dialog page is rejected the way its Close or Cancel would (it may need to
+        stop work first); that ends in the dialog's finished signal, which closes the page."""
+        if index <= 0 or index >= len(self._page_widgets):
+            return
+        widget = self._page_widgets[index]
+        dialog = getattr(widget, "_dialog", None) or (widget if hasattr(widget, "reject") else None)
+        if dialog is not None:
+            dialog.reject()
+        if widget in self._page_widgets:  # a dialog that did not finish: close the tab anyway
+            self._close_page_index(self._page_widgets.index(widget))
+
+    def open_dialog_page(self, key, title, make_dialog):
+        """Show an ordinary dialog as a tab in the preview area instead of a popup. False if pages are not available
+        (another theme), so the caller opens the dialog the old way."""
+        theme = get_app().theme_manager.get_current_theme() if get_app().theme_manager else None
+        if not (self.preview_pages_ready() and theme and theme.name in ThemeName.cosmic_names()):
+            return False
+        existing = self._open_pages.get(key)
+        if existing is not None:
+            self._select_page(existing["widget"])
+            return True
+        from qt_api import QFrame, QScrollArea
+        dialog = make_dialog()
+        dialog.setWindowFlags(Qt.Widget)
+        dialog.setSizeGripEnabled(False)
+        host = QScrollArea()
+        host.setObjectName("dialogPage")
+        host.setFrameShape(QFrame.NoFrame)
+        host.setWidgetResizable(True)
+        host.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        host.setWidget(dialog)
+        host._dialog = dialog
+        dialog.finished.connect(lambda _result=0, h=host: self.close_page(h))
+        self.open_page(key, title, host)
+        dialog.show()
+        return True
+
+    def _close_page_index(self, index):
+        if index <= 0 or index >= len(self._page_widgets):
+            return  # the preview itself is not a page that closes
+        widget = self._page_widgets.pop(index)
+        key = next((k for k, v in self._open_pages.items() if v["widget"] is widget), None)
+        entry = self._open_pages.pop(key, None) if key is not None else None
+        self.pageTabs.remove_tab(index)
+        self.previewStack.removeWidget(widget)
+        widget.hide()
+        widget.deleteLater()
+        self._select_page(self._page_widgets[min(index - 1, len(self._page_widgets) - 1)])
+        if len(self._page_widgets) == 1:
+            self._grow_preview_area(False)
+        if entry and entry.get("on_closed"):
+            entry["on_closed"]()
+
+    def _open_settings_page(self):
+        """Settings as a tab in the preview area, like Cursor's Settings tab, instead of a modal popup."""
+        existing = self._open_pages.get("settings")
+        if existing is not None:
+            self._select_page(existing["widget"])
+            return
+        # Stop preview playback while Settings is open, as the dialog did
+        self.SpeedSignal.emit(0)
+        self.PauseSignal.emit()
+        from windows.preferences import Preferences
+        page = Preferences()
+        page.embed()
+        page.finished.connect(lambda _result=0, p=page: self.close_page(p))
+        self.open_page("settings", get_app()._tr("Settings"), page, on_closed=self._settings_page_closed)
+        page.show()
+        page.focus_search()
+
+    def _settings_page_closed(self):
+        get_app().get_settings().save()
+        # Chat text size (and any theme change) reach the chat page now, not at the next start
+        chat = getattr(self, "dockAIChat", None)
+        if chat is not None and getattr(chat, "_chat_web_initial_sync_done", False):
+            chat.refresh_theme_colors()
+
     def actionPreferences_trigger(self, checked=True):
         log.debug("Showing preferences dialog")
+
+        theme = get_app().theme_manager.get_current_theme() if get_app().theme_manager else None
+        if self.preview_pages_ready() and theme and theme.name in ThemeName.cosmic_names():
+            self._open_settings_page()
+            return
 
         # Stop preview thread
         self.SpeedSignal.emit(0)
@@ -1730,6 +1904,14 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionAbout_trigger(self, checked=True):
         """Show about dialog"""
         from windows.about import About
+
+        def make_about():
+            about = About()
+            about.setObjectName("aboutDialog")
+            return about
+
+        if self.open_dialog_page("about", get_app()._tr("About"), make_about):
+            return
         win = About()
         win.setObjectName("aboutDialog")
         # Run the dialog event loop - blocking interaction on this window during this time
@@ -4029,7 +4211,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         s.set('hidden_docks', hidden)
         dock = getattr(self, "dockTimeline", None)
         if dock:
-            s.set('timeline_height', dock.height())
+            before = getattr(self, "_split_before_pages", None)  # a page is open: keep the real height, not the squeezed one
+            s.set('timeline_height', before[1] if before else dock.height())
         dock = getattr(self, "dockVideo", None)
         if dock:
             s.set('video_dock_width', dock.width())
@@ -6224,6 +6407,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         self.videoPreview.scopeRegionCancelled.connect(self._clear_scope_region_mode)
         self.tabVideo.layout().insertWidget(0, self.videoPreview)
         self.videoPreview.show()
+        self._install_preview_pages()
 
         # Load window state and geometry
         self.saved_state = None

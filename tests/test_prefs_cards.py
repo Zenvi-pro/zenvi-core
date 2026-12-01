@@ -66,7 +66,7 @@ def test_cards_are_the_field_fill_with_a_12px_radius_and_no_border():
 def test_the_sidebar_items_are_cursors_12px_with_4_to_6px_padding():
     nav = QSS[QSS.index("QListWidget#prefsNav::item {"):]
     nav = nav[:nav.index(chr(10) + "}")]
-    assert "font-size: {font_small}" in nav and "padding: 5px 8px" in nav
+    assert "font-size: {font_small}" in nav and "padding: 4px 8px" in nav and "min-height: 18px" in nav
 
 
 def test_the_page_title_helper_does_not_reach_for_a_translation_function_it_cannot_see():
