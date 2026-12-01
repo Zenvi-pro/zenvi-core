@@ -35,7 +35,7 @@ from qt_api import Qt, QSize, QDir
 from qt_api import (
     QWidget, QDialog, QMessageBox, QFileDialog, QDialogButtonBox,
     QVBoxLayout, QHBoxLayout, QSizePolicy,
-    QScrollArea, QLabel, QLineEdit, QPushButton,
+    QScrollArea, QLabel, QLineEdit, QPushButton, QFrame,
     QDoubleSpinBox, QComboBox, QCheckBox, QSpinBox, QStyle,
 )
 from qt_api import QKeySequence, QIcon, QPixmap, QPainter, QColor
@@ -270,6 +270,15 @@ class Preferences(QDialog):
             if self.category_sort.get(category):
                 # Sort this category by translated title
                 params.sort(key=lambda setting: _(setting.get("title")))
+
+            # Settings sit in rounded cards (one per group, rows split by hairlines). A label-only entry
+            # is a group heading and starts the next card.
+            card_layout = None
+            last_row = None
+
+            def _close_card():
+                if last_row is not None:
+                    last_row.setObjectName("prefRowLast")  # the last row of a card has no rule under it
 
             # Loop through settings for each category
             for param in params:
@@ -515,19 +524,37 @@ class Preferences(QDialog):
 
                     # Create HBox layout
                     layout_hbox = QHBoxLayout()
+                    layout_hbox.setContentsMargins(14, 8, 14, 8)
                     layout_hbox.addWidget(label)
                     layout_hbox.addWidget(widget)
 
                     if (extraWidget):
                         layout_hbox.addWidget(extraWidget)
 
-                    # Add widget to layout
-                    tabWidget.layout().addLayout(layout_hbox)
+                    # Add the row to the open card (a new card if none is open)
+                    if card_layout is None:
+                        card = QFrame()
+                        card.setObjectName("prefCard")
+                        card_layout = QVBoxLayout(card)
+                        card_layout.setContentsMargins(0, 0, 0, 0)
+                        card_layout.setSpacing(0)
+                        tabWidget.layout().addWidget(card)
+                    _close_card()
+                    row = QFrame()
+                    row.setObjectName("prefRow")
+                    row.setLayout(layout_hbox)
+                    card_layout.addWidget(row)
+                    last_row = row
                     self.register_setting_widget(param, widget, label)
                 elif (label and filterFound):
-                    # Add widget to layout
+                    # A heading: close the open card and put the label above the next one
+                    _close_card()
+                    card_layout = None
+                    last_row = None
+                    label.setObjectName("prefGroupLabel")
                     tabWidget.layout().addWidget(label)
 
+            _close_card()
             if category == "AI" and filterFound:
                 integrations_btn = QPushButton(_("Integrations (use your own keys)..."))
                 integrations_btn.clicked.connect(self.open_integrations)

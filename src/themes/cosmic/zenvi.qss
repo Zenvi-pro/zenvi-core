@@ -447,6 +447,13 @@ QMessageBox QLabel#qt_msgbox_label { padding: 2px 4px; }
 QMessageBox QPushButton { min-width: 76px; }
 
 /* ── Preferences: category list on the left, like Cursor's settings ───────── */
+/* Settings: rounded cards, one row per setting, hairlines between rows */
+QFrame#prefCard { background: {raised}; border: 1px solid {hairline}; border-radius: {radius_lg}; }
+QFrame#prefRow, QFrame#prefRowLast { background: transparent; border: none; }
+QFrame#prefRow { border-bottom: 1px solid {hairline}; }
+QFrame#prefCard QLabel { background: transparent; }
+QLabel#prefGroupLabel { color: {text_muted}; font-size: {font_small}; font-weight: 600; padding: 14px 2px 6px 2px; }
+
 QListWidget#prefsNav {
     background: transparent;
     border: none;
