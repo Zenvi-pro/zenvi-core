@@ -116,7 +116,7 @@ def test_activity_bar_sheets_agree_on_size_and_indicator():
     sheet = sheet[:sheet.index('"""))')]
     assert "border-right: 2px solid {accent}" not in sheet
     assert "border-left: 2px solid {text}" in sheet
-    assert "min-width:  40px" in sheet and "_tab_size = 40" in source
+    assert "min-width:  40px" in sheet and "_tab_size = px(40)" in source  # resolve() scales the 40px the same way
 
 
 def test_disabled_tracks_look_different_from_enabled_ones():
@@ -265,3 +265,24 @@ def test_chat_text_size_is_a_ui_setting_the_chat_reads():
     chat = (SRC / "windows" / "ai_chat_ui.py").read_text(encoding="utf-8")
     assert '"font-chat": _chat_font_px()' in chat
     assert "--font-chat" in (SRC / "chat_ui" / "chat.css").read_text(encoding="utf-8")
+
+
+def test_stylesheet_pixels_scale_with_the_display_like_cursors_zoom():
+    try:
+        tokens.set_dpi_scale(1.25)  # a 125% screen that Qt rounds down to 1x
+        assert tokens.scale_px("font-size: 13px; padding: 12px 14px; border: 1px solid #fff; margin: 0px;") == (
+            "font-size: 16px; padding: 15px 18px; border: 1px solid #fff; margin: 0px;")
+        assert tokens.resolve("QLabel { font-size: {font_ui}; }") == "QLabel { font-size: 16px; }"
+        assert tokens.px(40) == 50
+        tokens.set_dpi_scale(1.0)
+        assert tokens.scale_px("font-size: 13px;") == "font-size: 13px;"  # 100% screens are untouched
+        assert tokens.px(40) == 40
+    finally:
+        tokens.set_dpi_scale(None)
+
+
+def test_the_chat_page_and_the_rail_use_the_same_scale():
+    chat = (SRC / "windows" / "ai_chat_ui.py").read_text(encoding="utf-8")
+    assert "self._chat_view.setZoomFactor(dpi_scale())" in chat
+    theme = (SRC / "themes" / "cosmic" / "theme.py").read_text(encoding="utf-8")
+    assert "_tab_size = px(40)" in theme and "QSize(px(20), px(20))" in theme

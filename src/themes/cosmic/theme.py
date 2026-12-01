@@ -34,7 +34,7 @@ from qt_api import QDockWidget, QMenu, QTabBar, QTabWidget, QWidget
 from classes.info import PATH
 from ..base import BaseTheme
 from . import win_titlebar
-from .tokens import FONT_FAMILY, FONT_POINT_SIZE, TOKENS, resolve, use_palette
+from .tokens import FONT_FAMILY, FONT_POINT_SIZE, TOKENS, px, resolve, use_palette
 
 
 # objectName → nav SVG filename (stable across translations)
@@ -196,8 +196,8 @@ QMessageBox QPushButton[text="&{_('Cancel')}"] {{
         win = self.app.window
 
         _img_dir = os.path.join(PATH, "themes/cosmic/images")
-        _tab_size = 40   # must match the min/max-width/height in both stylesheets
-        _icon_size = QSize(20, 20)
+        _tab_size = px(40)   # must match the min/max-width/height in the stylesheet (which resolve() scales the same way)
+        _icon_size = QSize(px(20), px(20))
         _icon_offset = (_tab_size - _icon_size.width()) // 2  # centers the 20px icon in the tab
         _icon_cache = {}
         _vertical_tab_shapes = {
@@ -405,13 +405,13 @@ QMessageBox QPushButton[text="&{_('Cancel')}"] {{
             toolbar_buttons.insert(toolbar_buttons.index(next(
                 b for b in toolbar_buttons if b.get("action") is self.app.window.actionSave)),
                 {"widget": handoff_status, "visible": handoff_status.is_active})
-        self.set_toolbar_buttons(self.app.window.toolBar, icon_size=22, settings=toolbar_buttons)
+        self.set_toolbar_buttons(self.app.window.toolBar, icon_size=px(20), settings=toolbar_buttons)
         # One chrome row, like Cursor: menus on the left, quick actions in the same row's corner.
         # The agent is chosen in the chat composer now (next to the model). The old toolbar pill stays alive,
         # hidden, only because the chat still reports backend changes to it.
         self.app.window.agent_selector_button.hide()
         self.merge_toolbar_into_menu_row()
-        self.app.window.toolBar.setFixedHeight(30)  # menus and buttons centre in one ~33px row, like Cursor's bar
+        self.app.window.toolBar.setFixedHeight(px(26))  # menus and buttons centre in one row about 44px tall at 125%, like Cursor's bar
 
         self.app.window.actionColor_Grade_View.setIcon(
             QIcon(os.path.join(PATH, "themes/cosmic/images/view-color.svg"))

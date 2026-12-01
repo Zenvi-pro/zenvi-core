@@ -47,7 +47,7 @@ from classes.settings import apply_openmp_settings
 from classes.language import get_all_languages
 from classes.logger import log
 from classes.metrics import track_metric_screen
-from themes.cosmic.tokens import resolve
+from themes.cosmic.tokens import px, resolve
 
 import openshot
 
@@ -521,19 +521,25 @@ class Preferences(QDialog):
 
                     # Cursor's settings row: the label takes the room, the control sits at the right at its own width
                     layout_hbox = QHBoxLayout()
-                    layout_hbox.setContentsMargins(14, 12, 14, 12)
-                    layout_hbox.setSpacing(20)
+                    layout_hbox.setContentsMargins(px(14), px(12), px(14), px(12))
+                    layout_hbox.setSpacing(px(20))
                     label.setMinimumWidth(0)
                     label.setWordWrap(True)
                     label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
                     if isinstance(widget, QLineEdit):
-                        widget.setMinimumWidth(240)
-                        widget.setMaximumWidth(380)
+                        # a shortcut is a short key chip; a path or command is a wider box
+                        short = category == "Keyboard"
+                        widget.setMinimumWidth(px(130 if short else 240))
+                        widget.setMaximumWidth(px(200 if short else 380))
                         widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
                     elif isinstance(widget, QCheckBox):
                         widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
                     else:
-                        widget.setMinimumWidth(200 if isinstance(widget, QComboBox) else 150)
+                        widget.setMinimumWidth(px(200 if isinstance(widget, QComboBox) else 150))
+                        if isinstance(widget, QComboBox):
+                            # show the whole choice ("On this computer: Embedding..."), up to a sane width
+                            widget.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+                            widget.setMaximumWidth(px(380))
                         widget.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
                     layout_hbox.addWidget(label, 1)
                     layout_hbox.addWidget(widget, 0, Qt.AlignRight | Qt.AlignVCenter)
@@ -553,7 +559,7 @@ class Preferences(QDialog):
                         rule_box = QWidget()
                         rule_box.setObjectName("prefRuleBox")
                         rule_layout = QHBoxLayout(rule_box)
-                        rule_layout.setContentsMargins(12, 0, 12, 0)
+                        rule_layout.setContentsMargins(px(12), 0, px(12), 0)
                         rule = QFrame()
                         rule.setObjectName("prefRule")
                         rule.setFixedHeight(1)
@@ -628,7 +634,7 @@ class Preferences(QDialog):
             return
         self.navList = QListWidget(self)
         self.navList.setObjectName("prefsNav")
-        self.navList.setFixedWidth(188)
+        self.navList.setFixedWidth(px(188))
         self.navList.setFocusPolicy(Qt.NoFocus)
         self.navList.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         row = QHBoxLayout()

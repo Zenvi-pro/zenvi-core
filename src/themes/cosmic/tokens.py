@@ -5,6 +5,7 @@ paint themselves (timeline, properties sliders, scopes) read these, so a change
 here restyles the whole app. Charcoal base (near-black only for footage), hairline structure, one accent.
 """
 
+import re
 import sys
 
 TOKENS = {
@@ -119,11 +120,63 @@ FONT_FAMILY = "Segoe UI" if sys.platform == "win32" else ""
 FONT_POINT_SIZE = 9.75  # 13px at 96 dpi
 
 
+_DPI_SCALE = None
+_PX = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)px")
+
+
+def dpi_scale():
+    """How much bigger a CSS-style pixel must be drawn to look as it does in Cursor on this screen.
+
+    Cursor (Electron) zooms everything with the display: 13px text is 16px on a 125% screen. Qt rounds a 125%
+    screen down to 1x and leaves px sizes alone, while text sized in points still grows, so px sizes (this
+    stylesheet, the chat page) came out about 20% smaller than Cursor's. The scale is the screen's DPI over 96,
+    less whatever Qt already applies itself, so a screen Qt scales exactly is not scaled twice.
+    """
+    global _DPI_SCALE
+    if _DPI_SCALE is not None:
+        return _DPI_SCALE
+    try:
+        from qt_api import QApplication  # lazy: this module is also read where Qt is not installed
+
+        app = QApplication.instance()
+        screen = app.primaryScreen() if app else None
+        if screen is None:
+            return 1.0  # no app yet: do not remember it
+        _DPI_SCALE = max(1.0, min(3.0, screen.logicalDotsPerInchX() / 96.0 / max(1.0, screen.devicePixelRatio())))
+    except Exception:
+        return 1.0
+    return _DPI_SCALE
+
+
+def set_dpi_scale(value):
+    """Fix the scale (tests, or a user override). None goes back to asking the screen."""
+    global _DPI_SCALE
+    _DPI_SCALE = value
+
+
+def px(value):
+    """A size in CSS-style pixels, as device pixels on this screen."""
+    return int(value * dpi_scale() + 0.5)
+
+
+def scale_px(text, scale=None):
+    """Scale every ``Npx`` in a stylesheet. A 1px rule stays 1px; 0px stays 0px."""
+    scale = dpi_scale() if scale is None else scale
+    if scale == 1.0:
+        return text
+
+    def one(match):
+        number = float(match.group(1))
+        return "%dpx" % (number if number <= 1 else int(number * scale + 0.5))
+
+    return _PX.sub(one, text)
+
+
 def resolve(text):
-    """Replace ``{name}`` token placeholders in a stylesheet."""
+    """Replace ``{name}`` token placeholders in a stylesheet, sized for this screen."""
     for name, value in TOKENS.items():
         text = text.replace("{%s}" % name, value)
-    return text
+    return scale_px(text)
 
 
 def qcolor(name):

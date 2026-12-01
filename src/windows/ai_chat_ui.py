@@ -27,7 +27,7 @@ from classes.api_client import get_backend_client
 from classes.tool_handlers import humanize_tool_name
 from windows.agent_runners import CLI_RUNNERS
 from windows.embedded_web import web_embed_backend
-from themes.cosmic.tokens import TOKENS
+from themes.cosmic.tokens import TOKENS, dpi_scale
 
 # Zenvi's own credit refusals (backend credit_gate, credits_client), not a provider's balance.
 OUT_OF_CREDITS_RE = re.compile(r"out of credits|insufficient credits", re.I)
@@ -3300,6 +3300,8 @@ class AIChatWindow(QDockWidget):
             from qt_api import QWebView
             self._chat_view = QWebView(self)
         self._chat_view.setObjectName("AIChatWindowContents")
+        # The page is laid out in CSS pixels, like Cursor's; on a 125% screen that is 1.25x, not 1x
+        self._chat_view.setZoomFactor(dpi_scale())
         pal = self._chat_view.palette()
         pal.setColor(self._chat_view.backgroundRole(), QColor(TOKENS["surface"]))
         self._chat_view.setAutoFillBackground(True)

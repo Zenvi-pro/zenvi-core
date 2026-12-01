@@ -198,7 +198,7 @@ class LoginWindow(QDialog):
         self._stop_browser_thread()
         self._browser_status.setText(title)
         self._browser_sub.setText(
-            detail or "Your browser opens the Zenvi website. If you're already\n"
+            detail or "Your browser opens the Zenvi website. If you're already "
                       "signed in there, you only have to approve."
         )
         self._url_row.hide()

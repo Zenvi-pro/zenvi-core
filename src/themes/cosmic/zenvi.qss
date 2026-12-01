@@ -40,12 +40,13 @@ QTabWidget::pane { border: none; border-top: 1px solid {line}; }
 /* ── Menu bar and menus ──────────────────────────────────── */
 QMenuBar {
     background-color: {bg};
-    color: {text_muted};
+    min-height: 24px;
+    color: {text};
     border: none;
     border-bottom: 1px solid {line};
     padding: 2px 6px 0 6px;
 }
-QMenuBar::item { padding: 6px 9px; background: transparent; border-radius: {radius}; }
+QMenuBar::item { padding: 3px 9px; background: transparent; border-radius: {radius}; }
 QMenuBar::item:selected, QMenuBar::item:pressed { background-color: {hover}; color: {text}; }
 
 QMenu {
@@ -407,9 +408,14 @@ QTreeView, QListView, QTableView {
 QTreeView::item, QListView::item { min-height: 24px; padding: 2px 6px; border-radius: {radius}; }
 QTreeView::item:hover, QListView::item:hover, QTableView::item:hover { background: {hover}; }
 QTreeView::item:selected, QListView::item:selected, QTableView::item:selected {
-    background: {accent_soft};
-    color: {white};
+    background: {selected};
+    color: {text};
 }
+/* A multi-column row is one flat band like Cursor's lists, not a pill per cell */
+QTableView::item, QTreeView::item { border-radius: 0; }
+/* Dividers inside dialogs are one hairline, not a chunky bar */
+QFrame[frameShape="4"] { background: {hairline}; border: none; min-height: 1px; max-height: 1px; }
+QFrame[frameShape="5"] { background: {hairline}; border: none; min-width: 1px; max-width: 1px; }
 QHeaderView { background: {surface}; border: none; }
 QHeaderView::section {
     background-color: {surface};
@@ -456,7 +462,11 @@ QWidget#prefRuleBox { background: transparent; }
 QFrame#prefRule { background: {hairline}; border: none; }
 QFrame#prefCard QLabel { background: transparent; color: {text}; font-size: {font_ui}; }
 QFrame#prefCard QLineEdit, QFrame#prefCard QComboBox, QFrame#prefCard QSpinBox,
-QFrame#prefCard QDoubleSpinBox, QFrame#prefCard QPushButton { min-height: 24px; max-height: 28px; }
+QFrame#prefCard QDoubleSpinBox, QFrame#prefCard QPushButton { min-height: 26px; max-height: 26px; padding: 0 10px; font-size: {font_ui}; }
+/* inputs sit a step lighter than the card they are on (Cursor: text at 4% over the card), not recessed */
+QFrame#prefCard QLineEdit, QFrame#prefCard QComboBox, QFrame#prefCard QSpinBox, QFrame#prefCard QDoubleSpinBox {
+    background: {hover}; border: 1px solid {hairline};
+}
 QLabel#prefGroupLabel { color: {text_muted}; font-size: {font_small}; font-weight: 400; padding: 16px 2px 0px 8px; }
 
 QListWidget#prefsNav {

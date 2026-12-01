@@ -1552,7 +1552,8 @@ body {
 .chat-chevron-down { flex-shrink: 0; margin-left: 4px; opacity: 0.6; }
 
 /* Send: a round button, light fill, dark arrow. The dictation chevron shows on hover only. */
-.chat-send-circle { width: 26px; height: 26px; border-radius: 50%; }
+.chat-send-circle { width: 20px; height: 20px; border-radius: 50%; }
+.chat-send-circle svg { width: 12px; height: 12px; }
 .chat-mic-menu-btn { width: 14px; opacity: 0; }
 .chat-mic-btn:hover + .chat-mic-menu-btn, .chat-mic-menu-btn:hover, .chat-mic-menu-btn[aria-expanded="true"] { opacity: 1; }
 

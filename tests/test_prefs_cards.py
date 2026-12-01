@@ -21,13 +21,29 @@ def test_rows_go_into_cards_and_a_heading_starts_a_new_card():
 
 
 def test_rows_are_cursors_12_by_14_with_a_20px_gap_and_the_control_at_the_right():
-    assert "layout_hbox.setContentsMargins(14, 12, 14, 12)" in PREFS and "layout_hbox.setSpacing(20)" in PREFS
+    assert "layout_hbox.setContentsMargins(px(14), px(12), px(14), px(12))" in PREFS and "layout_hbox.setSpacing(px(20))" in PREFS
     assert "layout_hbox.addWidget(label, 1)" in PREFS  # the label takes the room, the control keeps its width
 
 
 def test_rows_are_split_by_a_rule_inset_12px_not_a_full_width_border():
-    assert "rule_layout.setContentsMargins(12, 0, 12, 0)" in PREFS and 'rule.setObjectName("prefRule")' in PREFS
+    assert "rule_layout.setContentsMargins(px(12), 0, px(12), 0)" in PREFS and 'rule.setObjectName("prefRule")' in PREFS
     assert "border-bottom" not in _qss_line("QFrame#prefRow")
+
+
+def test_inputs_in_a_card_are_a_step_lighter_than_it_and_shortcuts_are_narrow_chips():
+    assert "background: {hover}; border: 1px solid {hairline};" in QSS
+    assert 'short = category == "Keyboard"' in PREFS and "widget.setSizeAdjustPolicy(QComboBox.AdjustToContents)" in PREFS
+
+
+def test_controls_in_a_card_are_26px_so_a_row_is_65px_at_125_percent_like_cursors():
+    line = next(line for line in QSS.splitlines() if "QFrame#prefCard QPushButton" in line)
+    assert "min-height: 26px" in line and "max-height: 26px" in line and "padding: 0 10px" in line
+
+
+def test_selection_is_cursors_neutral_grey_and_table_rows_and_dividers_are_flat():
+    assert "background: {selected};" in QSS[QSS.index("QTreeView::item:selected"):QSS.index("QHeaderView {")]
+    assert "QTableView::item, QTreeView::item { border-radius: 0; }" in QSS
+    assert 'QFrame[frameShape="4"]' in QSS and "max-height: 1px" in QSS
 
 
 def test_every_page_starts_with_its_title():
