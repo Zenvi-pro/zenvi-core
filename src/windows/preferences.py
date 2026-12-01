@@ -231,6 +231,7 @@ class Preferences(QDialog):
                 tabWidget.setObjectName("PreferencePanel")
                 tabWidget.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
                 tabWidget.setLayout(layout)
+                self._add_page_title(layout, _(category))
                 scroll_area.setWidget(tabWidget)
                 scroll_area.setObjectName(category)
 
@@ -255,6 +256,7 @@ class Preferences(QDialog):
             tabWidget.setObjectName("PreferencePanel")
             tabWidget.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
             tabWidget.setLayout(layout)
+            self._add_page_title(layout, _(category))
             scroll_area.setWidget(tabWidget)
             scroll_area.setObjectName(category)
             self.tabCategories.addTab(scroll_area, _(category))
@@ -274,11 +276,6 @@ class Preferences(QDialog):
             # Settings sit in rounded cards (one per group, rows split by hairlines). A label-only entry
             # is a group heading and starts the next card.
             card_layout = None
-            last_row = None
-
-            def _close_card():
-                if last_row is not None:
-                    last_row.setObjectName("prefRowLast")  # the last row of a card has no rule under it
 
             # Loop through settings for each category
             for param in params:
@@ -522,16 +519,29 @@ class Preferences(QDialog):
                     label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
                     widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
 
-                    # Create HBox layout
+                    # Cursor's settings row: the label takes the room, the control sits at the right at its own width
                     layout_hbox = QHBoxLayout()
-                    layout_hbox.setContentsMargins(14, 8, 14, 8)
-                    layout_hbox.addWidget(label)
-                    layout_hbox.addWidget(widget)
+                    layout_hbox.setContentsMargins(14, 12, 14, 12)
+                    layout_hbox.setSpacing(20)
+                    label.setMinimumWidth(0)
+                    label.setWordWrap(True)
+                    label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+                    if isinstance(widget, QLineEdit):
+                        widget.setMinimumWidth(240)
+                        widget.setMaximumWidth(380)
+                        widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                    elif isinstance(widget, QCheckBox):
+                        widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+                    else:
+                        widget.setMinimumWidth(200 if isinstance(widget, QComboBox) else 150)
+                        widget.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+                    layout_hbox.addWidget(label, 1)
+                    layout_hbox.addWidget(widget, 0, Qt.AlignRight | Qt.AlignVCenter)
 
                     if (extraWidget):
                         layout_hbox.addWidget(extraWidget)
 
-                    # Add the row to the open card (a new card if none is open)
+                    # Add the row to the open card (a new card if none is open), with a rule inset 12px above it
                     if card_layout is None:
                         card = QFrame()
                         card.setObjectName("prefCard")
@@ -539,22 +549,27 @@ class Preferences(QDialog):
                         card_layout.setContentsMargins(0, 0, 0, 0)
                         card_layout.setSpacing(0)
                         tabWidget.layout().addWidget(card)
-                    _close_card()
+                    else:
+                        rule_box = QWidget()
+                        rule_box.setObjectName("prefRuleBox")
+                        rule_layout = QHBoxLayout(rule_box)
+                        rule_layout.setContentsMargins(12, 0, 12, 0)
+                        rule = QFrame()
+                        rule.setObjectName("prefRule")
+                        rule.setFixedHeight(1)
+                        rule_layout.addWidget(rule)
+                        card_layout.addWidget(rule_box)
                     row = QFrame()
                     row.setObjectName("prefRow")
                     row.setLayout(layout_hbox)
                     card_layout.addWidget(row)
-                    last_row = row
                     self.register_setting_widget(param, widget, label)
                 elif (label and filterFound):
                     # A heading: close the open card and put the label above the next one
-                    _close_card()
                     card_layout = None
-                    last_row = None
                     label.setObjectName("prefGroupLabel")
                     tabWidget.layout().addWidget(label)
 
-            _close_card()
             if category == "AI" and filterFound:
                 integrations_btn = QPushButton(_("Integrations (use your own keys)..."))
                 integrations_btn.clicked.connect(self.open_integrations)
@@ -570,6 +585,14 @@ class Preferences(QDialog):
 
         self._sync_category_nav()
         self._apply_tab_order()
+
+    @staticmethod
+    def _add_page_title(layout, text):
+        """Each settings page starts with its name, as in Cursor's settings (17px / 500). *text* is already translated."""
+        layout.setSpacing(12)
+        title = QLabel(text)
+        title.setObjectName("prefPageTitle")
+        layout.addWidget(title)
 
     _theme_swatches = {}
 

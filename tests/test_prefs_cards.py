@@ -1,4 +1,4 @@
-"""Preferences shows each group of settings as a rounded card with a row per setting."""
+"""Preferences shows settings the way Cursor's settings page does: a borderless card per group, a row per setting."""
 
 from __future__ import annotations
 
@@ -9,6 +9,10 @@ PREFS = (SRC / "windows" / "preferences.py").read_text(encoding="utf-8")
 QSS = (SRC / "themes" / "cosmic" / "zenvi.qss").read_text(encoding="utf-8")
 
 
+def _qss_line(start):
+    return next(line for line in QSS.splitlines() if line.startswith(start))
+
+
 def test_rows_go_into_cards_and_a_heading_starts_a_new_card():
     assert 'card.setObjectName("prefCard")' in PREFS and 'row.setObjectName("prefRow")' in PREFS
     heading = PREFS[PREFS.index("# A heading: close the open card"):]
@@ -16,19 +20,42 @@ def test_rows_go_into_cards_and_a_heading_starts_a_new_card():
     assert "card_layout = None" in heading and 'label.setObjectName("prefGroupLabel")' in heading
 
 
-def test_the_last_row_of_a_card_has_no_rule_under_it_and_cards_are_closed_at_the_end_of_a_page():
-    assert 'last_row.setObjectName("prefRowLast")' in PREFS
-    assert PREFS.index("            _close_card()\n            if category == \"AI\"") > PREFS.index("for param in params:")
+def test_rows_are_cursors_12_by_14_with_a_20px_gap_and_the_control_at_the_right():
+    assert "layout_hbox.setContentsMargins(14, 12, 14, 12)" in PREFS and "layout_hbox.setSpacing(20)" in PREFS
+    assert "layout_hbox.addWidget(label, 1)" in PREFS  # the label takes the room, the control keeps its width
+
+
+def test_rows_are_split_by_a_rule_inset_12px_not_a_full_width_border():
+    assert "rule_layout.setContentsMargins(12, 0, 12, 0)" in PREFS and 'rule.setObjectName("prefRule")' in PREFS
+    assert "border-bottom" not in _qss_line("QFrame#prefRow")
+
+
+def test_every_page_starts_with_its_title():
+    assert 'title.setObjectName("prefPageTitle")' in PREFS
+    title = _qss_line("QLabel#prefPageTitle")
+    assert "font-size: {font_title}" in title and "font-weight: 500" in title
 
 
 def test_settings_and_dependencies_still_register_the_same_widgets():
-    # the row frame wraps the original label and widget; registration (and enable/disable by dependency) is unchanged
     block = PREFS[PREFS.index('row.setObjectName("prefRow")'):]
     assert "self.register_setting_widget(param, widget, label)" in block[:400]
 
 
-def test_cards_are_styled_from_tokens():
-    for rule in ("QFrame#prefCard", "QFrame#prefRow", "QLabel#prefGroupLabel"):
-        assert rule in QSS
-    card = next(line for line in QSS.splitlines() if line.startswith("QFrame#prefCard {"))
-    assert "{raised}" in card and "{hairline}" in card and "{radius_lg}" in card
+def test_cards_are_the_field_fill_with_a_12px_radius_and_no_border():
+    card = _qss_line("QFrame#prefCard {")
+    assert "{field}" in card and "{radius_xl}" in card and "border: none" in card
+    assert "{hairline}" in _qss_line("QFrame#prefRule")
+
+
+def test_the_sidebar_items_are_cursors_12px_with_4_to_6px_padding():
+    nav = QSS[QSS.index("QListWidget#prefsNav::item {"):]
+    nav = nav[:nav.index(chr(10) + "}")]
+    assert "font-size: {font_small}" in nav and "padding: 5px 8px" in nav
+
+
+def test_the_page_title_helper_does_not_reach_for_a_translation_function_it_cannot_see():
+    """A staticmethod cannot see the `_` that Populate defines locally; it takes already-translated text."""
+    helper = PREFS[PREFS.index("def _add_page_title("):]
+    helper = helper[:helper.index("\n    _theme_swatches")]
+    assert "_(" not in helper
+    assert PREFS.count("self._add_page_title(layout, _(category))") == 2

@@ -50,6 +50,7 @@ TOKENS = {
     "font_small": "12px",     # descriptions, tabs, secondary text
     "font_caption": "11px",   # captions, badges, timecode
     "font_chat": "14px",      # chat body
+    "font_title": "17px",     # a settings page title (Cursor: 17px / 500)
     "radius": "6px",          # controls
     "radius_lg": "8px",       # menus, cards, popovers
     "radius_xl": "12px",      # chat bubbles and composer

@@ -447,14 +447,20 @@ QMessageBox QLabel#qt_msgbox_label { padding: 2px 4px; }
 QMessageBox QPushButton { min-width: 76px; }
 
 /* ── Preferences: category list on the left, like Cursor's settings ───────── */
-/* Settings: rounded cards, one row per setting, hairlines between rows */
-QFrame#prefCard { background: {raised}; border: 1px solid {hairline}; border-radius: {radius_lg}; }
-QFrame#prefRow, QFrame#prefRowLast { background: transparent; border: none; }
-QFrame#prefRow { border-bottom: 1px solid {hairline}; }
-QFrame#prefCard QLabel { background: transparent; }
-QLabel#prefGroupLabel { color: {text_muted}; font-size: {font_small}; font-weight: 600; padding: 14px 2px 6px 2px; }
+/* Settings, as Cursor draws them: a borderless 12px card filled with text at 4% over the panel, 12px/14px rows,
+   a rule inset 12px between rows, a 17px page title and 12px muted section headings. */
+QLabel#prefPageTitle { color: {text}; font-size: {font_title}; font-weight: 500; padding: 8px 2px 4px 2px; }
+QFrame#prefCard { background: {field}; border: none; border-radius: {radius_xl}; }
+QFrame#prefRow { background: transparent; border: none; }
+QWidget#prefRuleBox { background: transparent; }
+QFrame#prefRule { background: {hairline}; border: none; }
+QFrame#prefCard QLabel { background: transparent; color: {text}; font-size: {font_ui}; }
+QFrame#prefCard QLineEdit, QFrame#prefCard QComboBox, QFrame#prefCard QSpinBox,
+QFrame#prefCard QDoubleSpinBox, QFrame#prefCard QPushButton { min-height: 24px; max-height: 28px; }
+QLabel#prefGroupLabel { color: {text_muted}; font-size: {font_small}; font-weight: 400; padding: 16px 2px 0px 8px; }
 
 QListWidget#prefsNav {
+    font-size: {font_small};
     background: transparent;
     border: none;
     outline: none;
@@ -462,10 +468,10 @@ QListWidget#prefsNav {
 }
 QListWidget#prefsNav::item {
     color: {text_muted};
-    padding: 6px 12px;
-    margin: 1px 0;
+    padding: 5px 8px;
+    margin: 0 0 1px 0;
     border-radius: {radius};
-    font-size: {font_ui};
+    font-size: {font_small};
 }
 QListWidget#prefsNav::item:hover    { background: {hover}; color: {text}; }
 QListWidget#prefsNav::item:selected { background: {selected}; color: {text}; }
