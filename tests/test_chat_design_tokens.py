@@ -28,7 +28,7 @@ OTHER_THEMES = {"Bloomberg Light", "Humanity: Dark", "Retro"}
 COLOR_LITERAL = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|rgba?\(")
 
 # Tokens chat.css declares in :root (CSS name = token name with "-" for "_").
-MIRRORED = ["surface", "sunken", "raised", "hover", "line", "line_strong",
+MIRRORED = ["bg", "surface", "sunken", "raised", "bubble", "hover", "line", "hairline", "field", "line_strong",
             "text", "text_muted", "text_faint", "accent", "accent_soft",
             "primary", "primary_text", "danger", "success"]
 ROOT_DECL = re.compile(r"--([a-z][a-z0-9-]*)\s*:\s*([^;]+);")
@@ -99,7 +99,7 @@ def test_chat_css_root_mirrors_the_tokens():
         assert declared[name].strip().lower() == TOKENS[key].lower(), f"--{name} != tokens.{key}"
 
 
-def test_dock_font_is_inter_then_the_existing_fallbacks():
+def test_dock_font_is_the_stack_cursor_uses():
     checks = [
         (CHAT_CSS, "body"), (CHAT_CSS, ".font-sans"),
         (WEBKIT_CSS, 'html[data-zenvi-webkit="1"] body'),
@@ -107,7 +107,9 @@ def test_dock_font_is_inter_then_the_existing_fallbacks():
     ]
     for path, selector in checks:
         family = re.search(r"font-family:\s*([^;]+);", _rule_body(path.read_text(encoding="utf-8"), selector))
-        assert family and family.group(1).strip().startswith("Inter"), f"{path.name}: {selector}"
+        # VS Code / Cursor's stack: Segoe WPC, Segoe UI on Windows, the system UI font elsewhere
+        assert family and '"Segoe WPC", "Segoe UI"' in family.group(1), f"{path.name}: {selector}"
+        assert "Inter" not in family.group(1), f"{path.name}: {selector}"
 
 
 def test_webkit_css_uses_only_what_webkit_602_has():
@@ -127,3 +129,10 @@ def test_every_chat_theme_sets_every_chat_slot():
     slots = set(_re.findall(r"--(chat-[a-z-]+):", root)) | {"accent-soft"}
     for name, palette in CHAT_THEME_COLORS.items():
         assert slots - set(palette) == set(), name
+
+
+def test_chat_css_mirrors_the_type_and_radius_ladder():
+    root = _rule_body(CHAT_CSS.read_text(encoding="utf-8"), ":root")
+    declared = dict(ROOT_DECL.findall(root))
+    for name in ("font_ui", "font_small", "font_caption", "font_chat", "radius", "radius_lg", "radius_xl"):
+        assert declared[name.replace("_", "-")].strip() == TOKENS[name], name

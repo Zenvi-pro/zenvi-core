@@ -1677,6 +1677,11 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         s = get_app().get_settings()
         s.save()
 
+        # Chat text size (and any theme change) reach the chat page now, not at the next start
+        chat = getattr(self, "dockAIChat", None)
+        if chat is not None and getattr(chat, "_chat_web_initial_sync_done", False):
+            chat.refresh_theme_colors()
+
     def actionSignOut_trigger(self, checked=True):
         """Sign out of the Zenvi account and prompt re-login."""
         from qt_api import QMessageBox
@@ -3813,6 +3818,39 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
             self.tutorial_manager.process_visibility()
 
 
+    def _set_status_project_info(self, name, profile, unsaved):
+        """Right-hand status bar text: project name, an unsaved dot, and the profile (resolution and fps).
+
+        Driven by SetWindowTitle, which already runs on every project, profile and save-state change, so the
+        status bar needs no timer and no polling. Themes that hide the status bar are unaffected.
+        """
+        status = getattr(self, "statusBar", None)
+        if status is None:
+            return
+        label = getattr(self, "_status_project_label", None)
+        if label is None:
+            from qt_api import QLabel
+            label = QLabel(status)
+            label.setObjectName("statusProjectInfo")
+            status.addPermanentWidget(label)
+            self._status_project_label = label
+        label.setText("%s%s   \u00b7   %s" % (name, " \u2022" if unsaved else "", profile))
+
+    def set_status_credits(self, balance):
+        """Credits left, at the right of the status bar (they used to sit in the chat header)."""
+        status = getattr(self, "statusBar", None)
+        if status is None:
+            return
+        label = getattr(self, "_status_credits_label", None)
+        if label is None:
+            from qt_api import QLabel
+            label = QLabel(status)
+            label.setObjectName("statusCreditsInfo")
+            status.insertPermanentWidget(0, label)
+            self._status_credits_label = label
+        label.setVisible(balance is not None and balance >= 0)
+        label.setText("%s credits" % balance if balance is not None and balance >= 0 else "")
+
     def SetWindowTitle(self, profile=None):
         """ Set the window title based on a variety of factors """
 
@@ -3842,6 +3880,9 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
                 title = "%s %s [%s] - %s" % (
                     save_indicator, filename, profile, info.PRODUCT_NAME)
             self.setWindowTitle(title)
+            self._set_status_project_info(
+                _("Untitled Project") if not app.project.current_filepath else filename,
+                profile, bool(save_indicator))
 
         # Preview/save threads also call this; QAction.setEnabled must stay on the GUI thread.
         invoke_on_gui(_apply, context=self)
@@ -4596,6 +4637,101 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
             return True
         return self.saved_state == qt_types.str_to_bytes(_DEFAULT_WINDOW_STATE)
 
+    def _dock_plan_with_media_tabs(self, hidden_names=()):
+        """Keep the Plan panel as one more vertical tab beside the media (Files, Transitions, Effects, Emojis).
+
+        Saved layouts remember it on the right, so this runs after every restore. It leaves the panel alone when the
+        user closed it, floated it, or already has it in that tab group, and Files stays the open tab.
+        """
+        plan = getattr(self, "dockPlan", None)
+        files = getattr(self, "dockFiles", None)
+        if plan is None or files is None or "dockPlan" in (hidden_names or ()) or plan.isFloating():
+            return
+        try:
+            if self.dockWidgetArea(files) == Qt.NoDockWidgetArea or plan in self.tabifiedDockWidgets(files):
+                return
+            self.tabifyDockWidget(files, plan)
+            plan.show()
+            files.raise_()
+        except Exception:
+            # Layout polish must never stop the app from opening; the Plan panel just stays where it was
+            log.error("Could not dock the Plan panel with the media tabs", exc_info=True)
+
+    # One key per region, like Cursor's sidebar / panel / chat toggles. They are kept apart from the configurable
+    # keyboard settings (initShortcuts rebuilds those); none of these keys is used by any default shortcut.
+    PANEL_SHORTCUTS = (
+        ("Ctrl+B", "media"),       # the left tab group: Files, Transitions, Effects, Emojis, Plan
+        ("Ctrl+Alt+B", "chat"),    # the chat
+        ("Ctrl+Alt+J", "timeline"),
+    )
+
+    # Two whole-window arrangements, like Cursor's Editor / Agents switch: the human edits with everything
+    # showing, or the assistant drives and only the preview and the chat stay.
+    LAYOUT_PRESETS = {
+        "editor": {"media": True, "chat": True, "timeline": True},
+        "agent": {"media": False, "chat": True, "timeline": False},
+    }
+    PRESET_SHORTCUTS = (("Ctrl+Alt+1", "editor"), ("Ctrl+Alt+2", "agent"))
+
+    def _install_panel_shortcuts(self):
+        """Create the collapse/expand shortcuts once the docks exist."""
+        if getattr(self, "_panel_shortcuts", None):
+            return
+        self._panel_shortcuts = []
+        for key, region in self.PANEL_SHORTCUTS:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setContext(Qt.WindowShortcut)
+            shortcut.activated.connect(lambda region=region: self.toggle_panel(region))
+            self._panel_shortcuts.append(shortcut)
+        for key, preset in self.PRESET_SHORTCUTS:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setContext(Qt.WindowShortcut)
+            shortcut.activated.connect(lambda preset=preset: self.apply_layout_preset(preset))
+            self._panel_shortcuts.append(shortcut)
+
+    def _panel_docks(self, region):
+        """The docks that make up one collapsible region."""
+        if region == "media":
+            files = getattr(self, "dockFiles", None)
+            if files is None:
+                return []
+            return [files] + list(self.tabifiedDockWidgets(files))
+        dock = getattr(self, {"chat": "dockAIChat", "timeline": "dockTimeline"}.get(region, ""), None)
+        return [dock] if dock is not None else []
+
+    def toggle_panel(self, region):
+        """Collapse a region if any of it is showing; bring back what was showing if it is all hidden."""
+        docks = self._panel_docks(region)
+        if not docks:
+            return
+        memory = self.__dict__.setdefault("_collapsed_panels", {})
+        sizes = self.__dict__.setdefault("_collapsed_sizes", {})
+        showing = [dock for dock in docks if dock.isVisible()]
+        vertical = region == "timeline"
+        if showing:
+            memory[region] = showing
+            # A hidden dock gives its space away; remember it so the panel comes back the size it was
+            sizes[region] = showing[0].height() if vertical else showing[0].width()
+            for dock in showing:
+                dock.hide()
+        else:
+            for dock in memory.get(region) or docks[:1]:
+                dock.show()
+            docks[0].raise_()
+            size = sizes.get(region)
+            if size:
+                self.resizeDocks([docks[0]], [size], Qt.Vertical if vertical else Qt.Horizontal)
+
+    def apply_layout_preset(self, name):
+        """Show or hide each region to match a preset, using the same toggle (and memory) as the single keys."""
+        wanted = self.LAYOUT_PRESETS.get(name)
+        if not wanted:
+            return
+        for region, show in wanted.items():
+            docks = self._panel_docks(region)
+            if docks and any(dock.isVisible() for dock in docks) != show:
+                self.toggle_panel(region)
+
     def _apply_default_ai_chat_dock(self):
         """Show Zenvi Assistant docked on the right (default layout)."""
         if not getattr(self, "dockAIChat", None):
@@ -4614,6 +4750,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         self._apply_saved_dock_sizes()
         if self._is_first_launch or self._is_default_window_state():
             self._apply_default_ai_chat_dock()
+        self._dock_plan_with_media_tabs(hidden_names)
+        self._install_panel_shortcuts()
         # Panels restored as floating need their dockable title bar back
         self.style_dock_widgets()
         if self._active_builtin_view() == "recording":
@@ -5608,7 +5746,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         theme = None
         if get_app().theme_manager:
             theme = get_app().theme_manager.get_current_theme()
-        is_cosmic = bool(theme and theme.name == ThemeName.COSMIC.value)
+        is_cosmic = bool(theme and theme.name in ThemeName.cosmic_names())
 
         if theme_changed:
             # A theme switch invalidates every cached title-bar kind, so each

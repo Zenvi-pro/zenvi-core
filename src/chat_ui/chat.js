@@ -586,7 +586,7 @@
         var sec = Math.round((elapsedMs || 0) / 1000);
         var title = thinkingBlockHeader && thinkingBlockHeader.querySelector('.chat-thinking-title');
         if (title) {
-            title.textContent = 'Thought for ' + (sec < 1 ? '<1' : sec) + 's';
+            title.textContent = 'Thought ' + (sec < 1 ? '<1' : sec) + 's';
         }
         thinkingBlockEl.classList.remove('expanded');
         if (thinkingBlockBody) thinkingBlockBody.style.display = 'none';
@@ -663,6 +663,7 @@
             var body = streamingMessageEl.querySelector('.chat-message-body');
             if (body) body.innerHTML = bodyHtml;
             streamingMessageEl.classList.remove('chat-message-streaming');
+            addMessageActions(streamingMessageEl);
             streamingMessageEl = null;
             streamingBuffer = '';
             streamMdEl = null;
@@ -680,8 +681,46 @@
             div.innerHTML = '<div class="chat-message-body">' + (isAssistant ? bodyHtml : '<p>' + bodyHtml + '</p>') + '</div>';
         }
         messagesEl.appendChild(div);
+        if (isAssistant) addMessageActions(div);
         scrollToBottomIfPinned();
     };
+
+    // Under a finished reply, Cursor shows small muted actions. Copy puts the reply text on the clipboard;
+    // Qt WebKit has no navigator.clipboard, so it selects the body and uses execCommand.
+    var COPY_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">'
+        + '<rect x="5.5" y="5.5" width="8" height="8" rx="1.3" stroke="currentColor" stroke-width="1.1"/>'
+        + '<path d="M10.5 3.5v-.2A1.3 1.3 0 009.2 2H3.8A1.3 1.3 0 002.5 3.3v5.4A1.3 1.3 0 003.8 10h.2" '
+        + 'stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>';
+
+    function addMessageActions(msgEl) {
+        if (!msgEl || msgEl.querySelector('.chat-message-actions')) return;
+        var row = document.createElement('div');
+        row.className = 'chat-message-actions';
+        var copy = document.createElement('button');
+        copy.type = 'button';
+        copy.className = 'chat-msg-action';
+        copy.title = 'Copy';
+        copy.setAttribute('aria-label', 'Copy reply');
+        copy.innerHTML = COPY_ICON;
+        copy.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var body = msgEl.querySelector('.chat-message-body');
+            if (!body) return;
+            try {
+                var range = document.createRange();
+                range.selectNodeContents(body);
+                var sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+                document.execCommand('copy');
+                sel.removeAllRanges();
+                copy.classList.add('copied');
+                setTimeout(function () { copy.classList.remove('copied'); }, 1200);
+            } catch (err) { /* nothing selectable: leave the button as it was */ }
+        });
+        row.appendChild(copy);
+        msgEl.appendChild(row);
+    }
 
     // ── Streaming-token rendering ──────────────────────────────────────────
     var streamingMessageEl = null;
@@ -1834,6 +1873,7 @@
     function openMenu() {
         if (menuOpen) return;
         menuOpen = true;
+        renderAgentList();
         renderMenu();
         /* Fixed menu lives under document.body. Qt WebKit often reports unreliable innerHeight;
            use client metrics and clamp horizontal position. */
@@ -1849,7 +1889,7 @@
             1
         );
         var gap = 6;
-        var menuMax = 280;
+        var menuMax = 480;
         var left = rect.left;
         var menuW = 260;
         if (left + menuW > vw - 4) {
@@ -1908,6 +1948,45 @@
     }
 
     modelTrigger.addEventListener('click', toggleMenu);
+
+    // Composer overflow menu: Agent Trace, Tool gaps log and Clear chat stay the original buttons
+    // (their handlers are bound by id elsewhere); this only opens and closes the menu that holds them.
+    var overflowBtn = document.getElementById('chat-overflow-btn');
+    var overflowMenu = document.getElementById('chat-overflow-menu');
+    function setOverflow(open) {
+        if (!overflowMenu || !overflowBtn) return;
+        overflowMenu.style.display = open ? 'block' : 'none';
+        overflowBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (overflowBtn && overflowMenu) {
+        overflowBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            setOverflow(overflowMenu.style.display === 'none');
+        });
+        overflowMenu.addEventListener('click', function () { setOverflow(false); });
+        document.addEventListener('click', function () { setOverflow(false); });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' || e.keyCode === 27) setOverflow(false);
+        });
+    }
+    // A click on another Qt widget (the preview, a dock, Preferences) never reaches this page, so a menu left
+    // open here stayed on top of everything. The page loses focus instead; close the menus then.
+    window.closeComposerMenus = function () {
+        setOverflow(false);
+        if (window.closeModeMenu) window.closeModeMenu();
+        closeMenu();
+    };
+    window.addEventListener('blur', window.closeComposerMenus);
+    // Clicking the preview or a dock never moves Qt focus, so neither blur nor a focus hook fires. The pointer
+    // leaving the chat panel is the signal that always arrives; a short delay forgives a slip of the mouse.
+    var menuLeaveTimer = null;
+    document.documentElement.addEventListener('mouseleave', function () {
+        if (menuLeaveTimer) clearTimeout(menuLeaveTimer);
+        menuLeaveTimer = setTimeout(function () { menuLeaveTimer = null; window.closeComposerMenus(); }, 700);
+    });
+    document.documentElement.addEventListener('mouseenter', function () {
+        if (menuLeaveTimer) { clearTimeout(menuLeaveTimer); menuLeaveTimer = null; }
+    });
     document.addEventListener('click', function (e) {
         if (menuOpen && !modelMenu.contains(e.target) && !modelTrigger.contains(e.target)) {
             closeMenu();
@@ -2000,24 +2079,15 @@
     };
 
     window.updateCreditsBalance = function (balance) {
-        var badge = document.getElementById('chat-credits-badge');
-        if (!badge) return;
+        var row = document.getElementById('chat-credits-badge');
+        if (!row) return;
         if (balance === null || balance === undefined) {
-            badge.style.display = 'none';
+            row.style.display = 'none';
             return;
         }
-        badge.style.display = 'inline-flex';
-        if (balance < 0) {
-            badge.textContent = '…';
-            badge.style.background = 'var(--chat-surface)';
-            badge.style.color = 'var(--chat-muted)';
-            badge.style.borderColor = 'var(--chat-border-strong)';
-            return;
-        }
-        badge.textContent = balance + ' credits';
-        badge.style.background = 'var(--chat-surface)';
-        badge.style.borderColor = 'var(--chat-border-strong)';
-        badge.style.color = balance === 0 ? 'var(--danger)' : (balance < 50 ? 'var(--chat-text)' : 'var(--chat-muted)');
+        row.style.display = 'block';
+        row.textContent = balance < 0 ? 'Credits: ...' : balance + ' credits left';
+        row.style.color = balance === 0 ? 'var(--danger)' : (balance >= 0 && balance < 50 ? 'var(--chat-text)' : 'var(--chat-muted)');
     };
 
     window.setThemeColors = function (cssVarsJson) {
@@ -2129,10 +2199,12 @@
         currentAgentMode = mode === 'planning' ? 'planning' : 'agent';
         if (modePlanBtn) modePlanBtn.classList.toggle('active', currentAgentMode === 'planning');
         if (modeAgentBtn) modeAgentBtn.classList.toggle('active', currentAgentMode === 'agent');
+        var chipLabel = document.getElementById('chat-mode-chip-label');
+        if (chipLabel) chipLabel.textContent = currentAgentMode === 'planning' ? 'Plan' : 'Agent';
         if (inputEl) {
             inputEl.placeholder = currentAgentMode === 'planning'
                 ? 'Describe the edit; I will draft a plan without changing the timeline…'
-                : 'Ask or edit directly…';
+                : 'Ask or edit, / for commands, @ for media';
         }
         var wrap = document.getElementById('chat-input-glow-wrap');
         if (wrap) {
@@ -2148,6 +2220,27 @@
             if (bridge && bridge.setAgentMode) {
                 bridge.setAgentMode(mode);
             }
+        });
+    }
+
+    // The chip shows the current mode; its menu rows are the two original buttons.
+    var modeChip = document.getElementById('chat-mode-chip');
+    var modeMenu = document.getElementById('chat-mode-menu');
+    function setModeMenu(open) {
+        if (!modeMenu || !modeChip) return;
+        modeMenu.style.display = open ? 'block' : 'none';
+        modeChip.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    window.closeModeMenu = function () { setModeMenu(false); };
+    if (modeChip && modeMenu) {
+        modeChip.addEventListener('click', function (e) {
+            e.stopPropagation();
+            setModeMenu(modeMenu.style.display === 'none');
+        });
+        modeMenu.addEventListener('click', function () { setModeMenu(false); });
+        document.addEventListener('click', function () { setModeMenu(false); });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' || e.keyCode === 27) setModeMenu(false);
         });
     }
 
@@ -2777,6 +2870,7 @@
     // ==================================================================
     var tabBarEl = document.getElementById('chat-tab-bar');
     var tabAddBtn = document.getElementById('chat-tab-add');
+    var tabsEl = document.getElementById('chat-tabs') || tabBarEl;
     var currentTabs = [];
     var activeSessionId = '';  // tracked from the active tab for setBackend calls
     var unreadSessions = {};  // sessionId -> true if has unread messages
@@ -2788,11 +2882,16 @@
         renderTabs();
     };
 
+    // Cursor's chat tabs carry a speech-bubble icon before the title.
+    var TAB_ICON = '<svg class="chat-tab-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">'
+        + '<path d="M2.5 3h11a1 1 0 011 1v6.2a1 1 0 01-1 1H8.4L5.2 13.6v-2.4H2.5a1 1 0 01-1-1V4a1 1 0 011-1z" '
+        + 'stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>';
+
     function renderTabs() {
         // Remove all existing tab buttons (keep the "+" button). Qt WebKit has
         // no NodeList.forEach, so walk the collection with an index loop (same
         // pattern as the model-list code above).
-        var existing = tabBarEl.querySelectorAll('.chat-tab');
+        var existing = tabsEl.querySelectorAll('.chat-tab');
         for (var ei = existing.length - 1; ei >= 0; ei--) {
             existing[ei].remove();
         }
@@ -2821,7 +2920,7 @@
             var badge = '<span class="chat-tab-badge"></span>';
             var processingDot = tab.processing ? '<span class="chat-tab-processing" title="Processing"></span>' : '';
             var closeBtn = '<button type="button" class="chat-tab-close" data-close-id="' + escapeHtml(tab.id) + '" title="Close">&times;</button>';
-            btn.innerHTML = processingDot + badge + titleSpan + closeBtn;
+            btn.innerHTML = processingDot + badge + TAB_ICON + titleSpan + closeBtn;
 
             btn.addEventListener('click', function (e) {
                 // Clicks on the close control are handled by its own listener
@@ -2850,7 +2949,7 @@
                 });
             }
 
-            tabBarEl.insertBefore(btn, document.getElementById('chat-tab-history') || tabAddBtn);
+            tabsEl.appendChild(btn);
         });
     }
 
@@ -2884,6 +2983,16 @@
             if (e.target === historyOverlay) closeChatHistory();
         });
     }
+
+    // Float / Close for the chat dock (its title bar is hidden in the Cosmic theme).
+    var floatBtn = document.getElementById('chat-float-btn');
+    if (floatBtn) floatBtn.addEventListener('click', function () {
+        getBridge(function (bridge) { if (bridge && bridge.floatPanel) bridge.floatPanel(); });
+    });
+    var hideBtn = document.getElementById('chat-hide-btn');
+    if (hideBtn) hideBtn.addEventListener('click', function () {
+        getBridge(function (bridge) { if (bridge && bridge.hidePanel) bridge.hidePanel(); });
+    });
 
     window.setClosedSessions = function (entriesJson) {
         if (!historyListEl) return;
@@ -3110,6 +3219,7 @@
     window.setCliStatus = function (statusJson) {
         try { cliStatus = JSON.parse(statusJson) || {}; } catch (e) { cliStatus = {}; }
         updateCliEmptyState();
+        renderAgentList();
     };
 
     window.onConnectResult = function (backendId, ok, message) {
@@ -3147,10 +3257,68 @@
         // Which backends are CLIs comes from this list, and CLI status can
         // land before it does.
         updateCliEmptyState();
+        renderAgentList();
     };
+
+    /* Agent section of the model menu (Cursor puts the agent next to the model, not in a toolbar).
+       It reads the same backend list and CLI status as the empty state; choosing a row is the same
+       change event the tab bar fires, so Python's setBackend and the Connect / Sign in card are reused. */
+    var agentList = document.getElementById('chat-agent-list');
+    var agentLabel = document.getElementById('chat-agent-label');
+
+    function agentStatus(b) {
+        if (!b.cli) return { dot: 'ok', text: 'Built in', hint: '' };
+        var info = cliStatus[b.id];
+        if (!info) return { dot: 'off', text: '', hint: '' };
+        if (info.installed === false) return { dot: 'off', text: 'Not installed', hint: "'" + b.cli + "' is not on your PATH" };
+        if (info.logged_in === false) return { dot: 'warn', text: 'Sign in', hint: '' };
+        if (!info.registered) return { dot: 'warn', text: 'Connect', hint: '' };
+        return { dot: 'ok', text: info.version ? 'v' + String(info.version).replace(/^v/i, '') : 'Connected', hint: '' };
+    }
+
+    function pickAgent(id) {
+        if (!backendSelect || backendSelect.value === id) return;
+        backendSelect.value = id;
+        var ev = document.createEvent('HTMLEvents');
+        ev.initEvent('change', true, false);
+        backendSelect.dispatchEvent(ev);
+        renderAgentList();
+    }
+
+    function renderAgentList() {
+        var current = (backendSelect && backendSelect.value) || 'zenvi';
+        var cur = findBackend(current);
+        if (agentLabel) agentLabel.textContent = cur ? (cur.cli ? cur.name : 'Zenvi') : '';
+        if (!agentList) return;
+        agentList.innerHTML = '';
+        if (backendItems.length < 2) { agentList.style.display = 'none'; return; }
+        agentList.style.display = '';
+        var head = document.createElement('div');
+        head.className = 'chat-agent-head';
+        head.textContent = 'Agent';
+        agentList.appendChild(head);
+        backendItems.forEach(function (b) {
+            var st = agentStatus(b);
+            var row = document.createElement('div');
+            row.className = 'chat-agent-row' + (b.id === current ? ' active' : '');
+            row.setAttribute('role', 'option');
+            row.setAttribute('aria-selected', b.id === current ? 'true' : 'false');
+            row.setAttribute('data-agent', b.id);
+            if (st.hint) row.title = st.hint;
+            row.innerHTML = '<span class="chat-agent-check">' + (b.id === current ? getCheckIcon() : '') + '</span>' +
+                '<span class="chat-agent-name">' + escapeHtml(b.name) + '</span>' +
+                '<span class="chat-agent-status"><i class="chat-agent-dot ' + st.dot + '"></i>' + escapeHtml(st.text) + '</span>';
+            row.addEventListener('click', function (e) {
+                e.stopPropagation();  // the re-render below detaches the target; keep the menu open for the model pick
+                pickAgent(b.id);
+            });
+            agentList.appendChild(row);
+        });
+    }
 
     if (backendSelect) {
         backendSelect.addEventListener('change', function () {
+            renderAgentList();
             updateCliEmptyState();
             if (!activeSessionId) return;
             getBridge(function (bridge) {

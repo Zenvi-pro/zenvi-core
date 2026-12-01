@@ -252,6 +252,43 @@ QLineEdit#txtChangeLogFilter_libopenshot:focus, QLineEdit#txtChangeLogFilter_lib
                         button_stylesheet + self._debug_focus_toolbutton_rule()
                     )
 
+    def dock_main_toolbar(self):
+        """Put the main toolbar back in its own row if a theme moved it into the menu bar's corner.
+
+        Themes that share the menu bar's row (Cosmic) call ``merge_toolbar_into_menu_row``; every
+        theme starts from the docked layout so switching themes never strands the toolbar.
+        """
+        from qt_api import Qt
+
+        window = getattr(self.app, "window", None)
+        toolbar = getattr(window, "toolBar", None)
+        if toolbar is None or window.menuBar().cornerWidget(Qt.TopRightCorner) is not toolbar:
+            return
+        window.menuBar().setCornerWidget(None, Qt.TopRightCorner)
+        toolbar.setMovable(True)
+        toolbar.setMinimumHeight(0)
+        toolbar.setMaximumHeight(16777215)  # undo the shared row's fixed height
+        window.addToolBar(Qt.TopToolBarArea, toolbar)
+        toolbar.show()
+
+    def merge_toolbar_into_menu_row(self):
+        """Show the main toolbar in the menu bar's right corner: one chrome row instead of two.
+
+        The menu bar stays the real QMenuBar (Alt accelerators, shortcuts and every menu are
+        unchanged); only the toolbar's parent moves.
+        """
+        from qt_api import Qt
+
+        window = self.app.window
+        toolbar = window.toolBar
+        menubar = window.menuBar()
+        if menubar.cornerWidget(Qt.TopRightCorner) is toolbar:
+            return
+        window.removeToolBar(toolbar)
+        toolbar.setMovable(False)
+        menubar.setCornerWidget(toolbar, Qt.TopRightCorner)
+        toolbar.show()
+
     def apply_theme(self):
         # Apply the stylesheet to the entire application
         from classes import info
@@ -260,6 +297,9 @@ QLineEdit#txtChangeLogFilter_libopenshot:focus, QLineEdit#txtChangeLogFilter_lib
 
         if not self.app.theme_manager:
             log.warning("ThemeManager not initialized yet. Skip applying a theme.")
+
+        if hasattr(self.app, "window"):
+            self.dock_main_toolbar()
 
         if self.app.theme_manager.original_style:
             self.app.setStyle(self.app.theme_manager.original_style)

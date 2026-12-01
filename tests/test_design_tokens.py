@@ -36,11 +36,13 @@ def test_theme_has_no_colors_outside_the_tokens():
     assert hexes - allowed == set()
 
 
-def test_inter_is_bundled_with_its_license():
-    fonts = SRC / "images" / "fonts"
-    for name in ("Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-LICENSE.txt"):
-        assert (fonts / name).is_file(), name
-    assert tokens.FONT_FAMILY == "Inter"
+def test_the_ui_font_is_the_one_cursor_uses():
+    # Read from Cursor's own workbench stylesheet: ".windows{font-family:Segoe WPC,Segoe UI,sans-serif}" at 13px.
+    # Elsewhere Cursor uses the platform's UI font, which an empty family means here.
+    import sys
+
+    assert tokens.FONT_FAMILY == ("Segoe UI" if sys.platform == "win32" else "")
+    assert tokens.TOKENS["font_ui"] == "13px"
 
 
 def test_self_painted_timeline_chrome_uses_tokens():
@@ -124,13 +126,16 @@ def test_disabled_tracks_look_different_from_enabled_ones():
     assert track != disabled
 
 
-def test_chat_page_loads_the_bundled_inter():
-    # Qt WebEngine ignores QFontDatabase app fonts; the page needs @font-face
+def test_chat_page_uses_cursors_font_stack_and_loads_no_font_files():
     css = (SRC / "chat_ui" / "chat.css").read_text(encoding="utf-8")
-    faces = re.findall(r"@font-face\s*\{[^}]*font-family:\s*[\"']?Inter[^}]*\}", css)
-    assert faces
-    for url in re.findall(r"url\([\"']?([^)\"']+)", " ".join(faces)):
-        assert (SRC / "chat_ui" / url).resolve().is_file(), url
+    assert "@font-face" not in css  # system fonts: nothing to download or register per page load
+    assert "Inter" not in css
+    for sheet in ("chat.css", "chat-webkit.css"):
+        text = (SRC / "chat_ui" / sheet).read_text(encoding="utf-8")
+        assert '"Segoe WPC", "Segoe UI"' in text, sheet
+    assert css.count("Consolas") >= 2 and "ui-monospace," not in css.replace("no ui-monospace", "")
+    # Cursor's markdown headings are sized in em from the body size
+    assert "h1            { font-size: 1.428em; }" in css
 
 
 def test_one_shared_parser_turns_tokens_into_qcolors():
@@ -146,3 +151,117 @@ def test_one_shared_parser_turns_tokens_into_qcolors():
     copies = [p for p in (SRC / "windows").rglob("*.py")
               if 'startswith("rgba(")' in p.read_text(encoding="utf-8")]
     assert copies == []  # views use tokens.qcolor instead of their own parser
+
+
+def _luminance(hex_color):
+    channels = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(a, b):
+    la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def test_text_is_readable_on_every_surface_it_sits_on():
+    t = tokens.TOKENS
+    for surface in ("bg", "surface", "raised", "hover", "selected", "sunken"):
+        assert _contrast(t["text"], t[surface]) >= 4.5, surface
+        assert _contrast(t["text_muted"], t[surface]) >= 4.5, surface
+    # Faint text is captions, shortcuts and placeholders: the UI-component bar, not body text.
+    for surface in ("bg", "surface", "raised", "sunken"):
+        assert _contrast(t["text_faint"], t[surface]) >= 3.0, surface
+    assert _contrast(t["primary_text"], t["primary"]) >= 4.5
+    assert _contrast(t["accent"], t["surface"]) >= 3.0
+
+
+def test_surfaces_are_separated_and_only_the_stage_is_near_black():
+    t = tokens.TOKENS
+    ramp = [t[name] for name in ("bg", "surface", "raised", "hover", "active")]
+    assert [_luminance(c) for c in ramp] == sorted(_luminance(c) for c in ramp)
+    assert _luminance(t["stage"]) < _luminance(t["bg"])
+    assert _contrast(t["line"], t["surface"]) >= 1.1  # hairlines are visible, not loud
+
+
+def test_qss_sizes_and_radii_come_from_the_ladder():
+    qss = QSS.read_text(encoding="utf-8")
+    assert re.findall(r"font-size:\s*(?!\{)(?!1px)\d+(?:px|pt)", qss) == []
+    # 6px and 8px radii are the shared control and card radii; they must be the tokens
+    assert re.findall(r"border-radius:\s*(?:5|6|7|8)px", qss) == []
+
+
+def test_type_ladder_is_ordered_and_declared_once():
+    t = tokens.TOKENS
+    sizes = [int(t[name][:-2]) for name in ("font_caption", "font_small", "font_ui", "font_chat")]
+    assert sizes == sorted(set(sizes))
+    assert [int(t[name][:-2]) for name in ("radius", "radius_lg", "radius_xl")] == [6, 8, 12]
+
+
+def test_hover_borders_are_lighter_than_resting_borders():
+    # A hover border darker than the rest border reads as the control dimming under the cursor
+    t = tokens.TOKENS
+    assert _luminance(t["text_off"]) > _luminance(t["line_strong"])
+    qss = QSS.read_text(encoding="utf-8")
+    assert "QPushButton:hover    { background-color: {hover}; border-color: {text_off}; }" in qss
+    assert "QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover { border-color: {text_off}; }" in qss
+
+
+def test_scrollbar_thumbs_are_visible_against_the_panel():
+    t = tokens.TOKENS
+    assert _contrast(t["line_strong"], t["surface"]) >= 1.2
+    assert _luminance(t["text_off"]) > _luminance(t["line_strong"])
+
+
+def test_every_palette_is_readable_ordered_and_complete():
+    base_names = set(tokens._BASE_TOKENS)
+    for name in tokens.PALETTES:
+        t = tokens.palette_tokens(name)
+        assert set(t) == base_names, name  # a palette may override, never add or drop a token
+        ramp = [t[k] for k in ("bg", "surface", "raised", "hover", "active")]
+        assert [_luminance(c) for c in ramp] == sorted(_luminance(c) for c in ramp), name
+        assert _luminance(t["stage"]) <= _luminance(t["bg"]), name
+        for surface in ("bg", "surface", "raised", "hover", "selected", "sunken"):
+            assert _contrast(t["text"], t[surface]) >= 4.5, (name, surface)
+            assert _contrast(t["text_muted"], t[surface]) >= 4.5, (name, surface)
+        for surface in ("bg", "surface", "raised", "sunken"):
+            assert _contrast(t["text_faint"], t[surface]) >= 3.0, (name, surface)
+        assert _contrast(t["primary_text"], t["primary"]) >= 4.5, name
+        assert _contrast(t["accent"], t["surface"]) >= 3.0, name
+
+
+def test_use_palette_swaps_tokens_in_place_and_restores_the_default():
+    live = tokens.TOKENS
+    default = dict(tokens.palette_tokens("Cosmic Dusk"))
+    try:
+        tokens.use_palette("Cosmic Black")
+        assert tokens.TOKENS is live  # same dict object: modules holding it see the change
+        assert live["accent"] == tokens.palette_tokens("Cosmic Black")["accent"]
+        assert live["font_ui"] == default["font_ui"]  # untouched tokens carry over
+    finally:
+        tokens.use_palette("Cosmic Dusk")
+    assert dict(live) == default
+
+
+def test_every_palette_is_a_selectable_theme_and_has_chat_colours():
+    from themes.manager import ThemeName
+
+    names = set(ThemeName.get_sorted_theme_names())
+    assert set(tokens.PALETTES) <= names
+    assert set(ThemeName.cosmic_names()) == set(tokens.PALETTES)
+    chat = (SRC / "windows" / "ai_chat_ui.py").read_text(encoding="utf-8")
+    assert "for _palette_name in PALETTES:" in chat and "CHAT_THEME_COLORS[_palette_name]" in chat
+
+
+def test_chat_text_size_is_a_ui_setting_the_chat_reads():
+    import json
+
+    defaults = json.loads((SRC / "settings" / "_default.settings").read_text(encoding="utf-8"))
+    item = next(i for i in defaults if i.get("setting") == "chat-font-size")
+    assert item["category"] == "UI" and item["type"] == "dropdown"
+    values = [v["value"] for v in item["values"]]
+    assert item["value"] in values and all(12 <= int(v) <= 18 for v in values)
+    assert len([i for i in defaults if i.get("setting") == "chat-font-size"]) == 1  # one key, never duplicated
+    chat = (SRC / "windows" / "ai_chat_ui.py").read_text(encoding="utf-8")
+    assert '"font-chat": _chat_font_px()' in chat
+    assert "--font-chat" in (SRC / "chat_ui" / "chat.css").read_text(encoding="utf-8")

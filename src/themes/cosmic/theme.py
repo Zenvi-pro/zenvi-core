@@ -33,7 +33,8 @@ from qt_api import QDockWidget, QMenu, QTabBar, QTabWidget, QWidget
 
 from classes.info import PATH
 from ..base import BaseTheme
-from .tokens import FONT_FAMILY, FONT_POINT_SIZE, TOKENS, resolve
+from . import win_titlebar
+from .tokens import FONT_FAMILY, FONT_POINT_SIZE, TOKENS, resolve, use_palette
 
 
 # objectName → nav SVG filename (stable across translations)
@@ -52,6 +53,7 @@ DOCK_NAV_ICONS = [
     ("AIMediaPanel", "nav-scene-desc.svg"),
     ("director_panel_dock", "nav-directors.svg"),
     ("director_plan_review_dock", "nav-plan-review.svg"),
+    ("dockPlan", "nav-plan-review.svg"),
     ("dockPlanGraph", "nav-plan-graph.svg"),
     ("thinkingDock", "nav-thinking.svg"),
     ("dockColorGradeWheels", "nav-color-wheels.svg"),
@@ -87,8 +89,11 @@ DOCK_NAV_ICONS = [
 
 
 class CosmicTheme(BaseTheme):
-    def __init__(self, app):
+    def __init__(self, app, palette="Cosmic Dusk"):
         super().__init__(app)
+
+        # The palette must be live before the stylesheet below is resolved
+        use_palette(palette)
 
         from classes.app import get_app
         _ = get_app()._tr
@@ -149,12 +154,9 @@ QMessageBox QPushButton[text="&{_('Cancel')}"] {{
 
         self.app.setPalette(dark_palette)
 
-        # Inter, bundled, so the UI reads the same on Windows, macOS and Linux
+        # Cursor's UI font: Segoe UI on Windows, the platform's own UI font elsewhere (nothing to load)
         from qt_api import QFontDatabase
-        for weight in ("Regular", "Medium", "SemiBold"):
-            QFontDatabase.addApplicationFont(
-                os.path.join(PATH, "images", "fonts", "Inter-%s.ttf" % weight))
-        font = QFont(FONT_FAMILY)
+        font = QFont(FONT_FAMILY) if FONT_FAMILY else QFontDatabase.systemFont(QFontDatabase.GeneralFont)
         font.setPointSizeF(FONT_POINT_SIZE)
         hinting = getattr(QFont, "PreferNoHinting", None) or getattr(
             getattr(QFont, "HintingPreference", None), "PreferNoHinting", None)  # Qt5 / Qt6
@@ -175,6 +177,20 @@ QMessageBox QPushButton[text="&{_('Cancel')}"] {{
 
         # Apply new stylesheet
         self.app.setStyleSheet(self.compose_stylesheet())
+
+        # The OS draws the title bar: make it the theme's dark instead of a light strip
+        win_titlebar.install(self.app, TOKENS)
+
+        # A thin Cursor-style status bar (project name and profile). The base theme hides it; Cosmic brings it back.
+        status = getattr(self.app.window, "statusBar", None)
+        if status is not None:
+            status.setSizeGripEnabled(False)
+            status.show()
+
+        # A palette change after startup: the chat page keeps its own copy of the colours, so push them again
+        chat = getattr(self.app.window, "dockAIChat", None)
+        if chat is not None and getattr(chat, "_chat_web_initial_sync_done", False):
+            chat.refresh_theme_colors()
 
         # ── Dock nav tab icons (icon-only, text hidden via QSS) ───────
         win = self.app.window
@@ -356,14 +372,13 @@ QMessageBox QPushButton[text="&{_('Cancel')}"] {{
             {"action": self.app.window.actionImportFiles, "icon": "themes/cosmic/images/tool-import-files.svg", "style": Qt.ToolButtonIconOnly},
             {"action": self.app.window.actionProfile,     "icon": "themes/cosmic/images/tool-profile.svg",      "style": Qt.ToolButtonIconOnly},
             {"expand": True},
-            {"widget": self.app.window.agent_selector_button},
             {"action": self.app.window.actionSave,        "icon": "themes/cosmic/images/tool-save-project.svg", "style": Qt.ToolButtonIconOnly},
             {
                 "action": self.app.window.actionExportVideo,
                 "icon": "themes/cosmic/images/tool-export.svg",
                 "style": Qt.ToolButtonIconOnly,
                 "stylesheet": (
-                    resolve("QToolButton { background-color: {accent}; color: {white}; border: none; border-radius: 6px; padding: 8px 12px; } "
+                    resolve("QToolButton { background-color: {accent}; color: {white}; border: none; border-radius: 6px; padding: 2px 10px; } "
                             "QToolButton:hover, QToolButton:pressed { background-color: {accent_hover}; }")
                 ),
             },
@@ -372,7 +387,7 @@ QMessageBox QPushButton[text="&{_('Cancel')}"] {{
                 "icon": "themes/cosmic/images/tool-logout.svg",
                 "style": Qt.ToolButtonIconOnly,
                 "stylesheet": (
-                    "QToolButton { background: transparent; border: none; border-radius: 6px; padding: 8px 10px; } "
+                    "QToolButton { background: transparent; border: none; border-radius: 6px; padding: 2px 6px; } "
                     "QToolButton:hover { background-color: rgba(239,68,68,0.15); } "
                     "QToolButton:pressed { background-color: rgba(239,68,68,0.25); }"
                 ),
@@ -388,9 +403,15 @@ QMessageBox QPushButton[text="&{_('Cancel')}"] {{
         handoff_status = getattr(self.app.window, "handoff_status", None)
         if handoff_status is not None:
             toolbar_buttons.insert(toolbar_buttons.index(next(
-                b for b in toolbar_buttons if b.get("widget") is self.app.window.agent_selector_button)),
+                b for b in toolbar_buttons if b.get("action") is self.app.window.actionSave)),
                 {"widget": handoff_status, "visible": handoff_status.is_active})
-        self.set_toolbar_buttons(self.app.window.toolBar, icon_size=20, settings=toolbar_buttons)
+        self.set_toolbar_buttons(self.app.window.toolBar, icon_size=22, settings=toolbar_buttons)
+        # One chrome row, like Cursor: menus on the left, quick actions in the same row's corner.
+        # The agent is chosen in the chat composer now (next to the model). The old toolbar pill stays alive,
+        # hidden, only because the chat still reports backend changes to it.
+        self.app.window.agent_selector_button.hide()
+        self.merge_toolbar_into_menu_row()
+        self.app.window.toolBar.setFixedHeight(30)  # menus and buttons centre in one ~33px row, like Cursor's bar
 
         self.app.window.actionColor_Grade_View.setIcon(
             QIcon(os.path.join(PATH, "themes/cosmic/images/view-color.svg"))
@@ -491,7 +512,7 @@ QMessageBox QPushButton[text="&{_('Cancel')}"] {{
 
             /* ── Track lanes ─────────────────────────────────── */
             .track {
-                background: {bg};
+                background: {stage};
                 border: none;
                 border-top: 1px solid rgba(255, 255, 255, 0.04);
                 border-bottom: 1px solid rgba(255, 255, 255, 0.04);
@@ -501,7 +522,7 @@ QMessageBox QPushButton[text="&{_('Cancel')}"] {{
                 transition: background 0.15s ease;
             }
             .track:hover {
-                background: {hover};
+                background: {surface};
             }
             .track_disabled {
                 background: {sunken} !important;

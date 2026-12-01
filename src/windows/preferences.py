@@ -38,7 +38,7 @@ from qt_api import (
     QScrollArea, QLabel, QLineEdit, QPushButton,
     QDoubleSpinBox, QComboBox, QCheckBox, QSpinBox, QStyle,
 )
-from qt_api import QKeySequence, QIcon
+from qt_api import QKeySequence, QIcon, QPixmap, QPainter, QColor
 
 from classes import info, ui_util, tabstops
 from classes import openshot_rc  # noqa
@@ -129,6 +129,9 @@ class Preferences(QDialog):
 
         # Tested hardware modes (default cpu mode with graphics card 0)
         self.hardware_tests_cards = {0: [0, ]}
+
+        # Cursor-style category list on the left; the tab widget stays the single source of truth
+        self._install_category_nav()
 
         # Populate preferences
         self.Populate()
@@ -483,9 +486,15 @@ class Preferences(QDialog):
                         elif k == "No acceleration" or i == 0:
                             icon = QIcon(":/hw/hw-accel-none.svg")
 
+                        if param["setting"] == "theme":
+                            icon = self._theme_swatch(v)
+                            if icon:
+                                widget.setIconSize(QSize(36, 14))
+
                         # add dropdown item
                         if icon:
-                            widget.setIconSize(QSize(60, 18))
+                            if param["setting"] != "theme":
+                                widget.setIconSize(QSize(60, 18))
                             widget.addItem(icon, _(k), v)
                         else:
                             widget.addItem(_(k), v)
@@ -532,7 +541,88 @@ class Preferences(QDialog):
         # Delete all tabs and widgets
         self.DeleteAllTabs(onlyInVisible=True)
 
+        self._sync_category_nav()
         self._apply_tab_order()
+
+    _theme_swatches = {}
+
+    @classmethod
+    def _theme_swatch(cls, name):
+        """A small bg / panel / accent swatch for a colour theme in the theme dropdown (None for the old themes)."""
+        from themes.cosmic.tokens import PALETTES, palette_tokens
+        if name not in PALETTES:
+            return None
+        icon = cls._theme_swatches.get(name)
+        if icon is None:
+            colors = palette_tokens(name)
+            pixmap = QPixmap(36, 14)
+            pixmap.fill(QColor(colors["hairline"]))
+            painter = QPainter(pixmap)
+            for index, key in enumerate(("bg", "surface", "accent")):
+                painter.fillRect(1 + index * 11, 1, 11, 12, QColor(colors[key]))
+            painter.end()
+            icon = cls._theme_swatches[name] = QIcon(pixmap)
+        return icon
+
+    def _install_category_nav(self):
+        """Show the categories as a list on the left instead of a tab strip across the top.
+
+        The QTabWidget keeps every page and all the code that reads the current tab; only its tab bar is
+        hidden. The list mirrors the tabs and drives them, so nothing else in this dialog changes.
+        """
+        from qt_api import QHBoxLayout, QListWidget
+
+        layout = self.layout()
+        index = layout.indexOf(self.tabCategories)
+        if index < 0:
+            return
+        self.navList = QListWidget(self)
+        self.navList.setObjectName("prefsNav")
+        self.navList.setFixedWidth(188)
+        self.navList.setFocusPolicy(Qt.NoFocus)
+        self.navList.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        layout.removeWidget(self.tabCategories)
+        row.addWidget(self.navList)
+        row.addWidget(self.tabCategories, 1)
+        layout.insertLayout(index, row)
+        self.tabCategories.tabBar().hide()
+        self.navList.currentRowChanged.connect(self._nav_row_changed)
+        self.tabCategories.currentChanged.connect(self._tab_changed_for_nav)
+        # A tall page (Keyboard has 80+ shortcuts) must scroll, not stretch the dialog to the screen
+        from qt_api import QLayout
+        layout.setSizeConstraint(QLayout.SetNoConstraint)
+        self.setMinimumSize(900, 620)
+        # A settings page, not a small popup: about 70% x 80% of the app window, within sane bounds
+        window = get_app().window
+        if window is not None:
+            self.resize(min(1400, max(900, int(window.width() * 0.7))), min(960, max(620, int(window.height() * 0.8))))
+        else:
+            self.resize(1040, 720)
+
+    def _sync_category_nav(self):
+        nav = getattr(self, "navList", None)
+        if nav is None:
+            return
+        nav.blockSignals(True)
+        nav.clear()
+        for i in range(self.tabCategories.count()):
+            nav.addItem(self.tabCategories.tabText(i))
+        nav.setCurrentRow(self.tabCategories.currentIndex())
+        nav.blockSignals(False)
+
+    def _nav_row_changed(self, row):
+        if 0 <= row < self.tabCategories.count():
+            self.tabCategories.setCurrentIndex(row)
+
+    def _tab_changed_for_nav(self, index):
+        nav = getattr(self, "navList", None)
+        if nav is not None and nav.currentRow() != index:
+            nav.blockSignals(True)
+            nav.setCurrentRow(index)
+            nav.blockSignals(False)
 
     def open_integrations(self):
         from windows.integrations import IntegrationsDialog

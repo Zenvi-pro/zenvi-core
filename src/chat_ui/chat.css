@@ -10,30 +10,37 @@
  * Host can override any variable at runtime via window.setThemeColors().
  */
 
-/* Inter ships with the app; Qt WebEngine does not see QFontDatabase app fonts. */
-@font-face { font-family: "Inter"; font-weight: 400; src: url("../images/fonts/Inter-Regular.ttf"); }
-@font-face { font-family: "Inter"; font-weight: 500; src: url("../images/fonts/Inter-Medium.ttf"); }
-@font-face { font-family: "Inter"; font-weight: 600; src: url("../images/fonts/Inter-SemiBold.ttf"); }
 
 /* ΓöÇΓöÇ Design tokens ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ */
 :root {
     /* Mirror of src/themes/cosmic/tokens.py (CSS cannot import Python). Keep the values equal to TOKENS;
        tests/test_chat_design_tokens.py checks them. */
-    --surface: #0a0a0a;
-    --sunken: #121212;
-    --raised: #171717;
-    --hover: #1f1f1f;
-    --line: #1c1c1c;
-    --line-strong: #2a2a2a;
-    --text: #ededed;
-    --text-muted: #a1a1a1;
+    --bg: #141414;
+    --surface: #181818;
+    --sunken: #141414;
+    --raised: #1f1f1f;
+    --bubble: #1f1f1f;
+    --hover: #252525;
+    --line: #242424;
+    --hairline: #282828;
+    --field: #202020;
+    --line-strong: #303030;
+    --text: #f0f0f0;
+    --text-muted: #9a9a9a;
     --text-faint: #6b6b6b;
     --accent: #3a72f5;
     --accent-soft: rgba(58, 114, 245, 0.16);
-    --primary: #ededed;
-    --primary-text: #0a0a0a;
+    --primary: #f0f0f0;
+    --primary-text: #141414;
     --danger: #f04438;
     --success: #3ccf6e;
+    --font-ui: 13px;
+    --font-small: 12px;
+    --font-caption: 11px;
+    --font-chat: 14px;
+    --radius: 6px;
+    --radius-lg: 8px;
+    --radius-xl: 12px;
 
     /* Theme slots: chat.js and ai_chat_ui.py overwrite these per theme. */
     --chat-bg: var(--surface);
@@ -51,12 +58,12 @@
     --chat-button-bg: var(--hover);
 }
 
-/* Inter is bundled and registered as an app font; the rest are the old fallbacks. */
+/* Cursor's UI font stack (VS Code's): Segoe UI on Windows, the system UI font elsewhere. */
 body {
-    font-family: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", "Helvetica Neue", Ubuntu, "Droid Sans", sans-serif;
 }
 .font-sans {
-    font-family: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", "Helvetica Neue", Ubuntu, "Droid Sans", sans-serif;
 }
 
 /* ΓöÇΓöÇ Reset ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ */
@@ -99,19 +106,19 @@ body {
 }
 
 .chat-message {
-    margin-bottom: 8px;
-    line-height: 1.55;
+    margin-bottom: 14px;
+    line-height: 1.6;
     animation: chat-message-enter 0.3s ease;
     -webkit-user-select: text;
     user-select: text;
 }
 
-/* User bubble */
+/* User bubble: a soft rounded fill, no outline. The assistant answers on the bare canvas. */
 .chat-message-user .chat-message-body {
     background: var(--chat-surface);
-    border: 1px solid var(--chat-border);
-    border-radius: 8px;
-    padding: 9px 13px;
+    border: none;
+    border-radius: var(--radius-xl);
+    padding: 10px 14px;
     color: var(--chat-text);
 }
 
@@ -124,29 +131,42 @@ body {
     font-size: 12px;
 }
 
-/* Markdown prose inside assistant messages */
-.chat-message-body               { word-wrap: break-word; }
-.chat-message-body p             { margin: 4px 0; }
-.chat-message-body ul,
-.chat-message-body ol            { margin: 4px 0 4px 18px; }
+/* Markdown prose inside assistant messages. Tailwind's reset removes heading sizes and list markers,
+   so they are restored here. Qt WebKit 602 has no ui-monospace, hence the named mono faces. */
+.chat-message-body               { word-wrap: break-word; font-size: var(--font-chat); }
+.chat-message-body p             { margin: 6px 0; }
+.chat-message-body ul            { margin: 6px 0 6px 20px; list-style: disc outside; }
+.chat-message-body ol            { margin: 6px 0 6px 22px; list-style: decimal outside; }
+.chat-message-body li            { margin: 3px 0; }
 .chat-message-body strong        { font-weight: 600; }
+.chat-message-body h1,
+.chat-message-body h2,
+.chat-message-body h3,
+.chat-message-body h4            { font-weight: 600; line-height: 1.35; margin: 14px 0 6px; color: var(--chat-text); }
+.chat-message-body h1            { font-size: 1.428em; }
+.chat-message-body h2            { font-size: 1.318em; }
+.chat-message-body h3            { font-size: 1.214em; }
+.chat-message-body h4            { font-size: 1em; }
+.chat-message-body a             { color: var(--chat-accent); text-decoration: none; }
+.chat-message-body a:hover       { text-decoration: underline; }
 .chat-message-body code          {
     background: var(--chat-code-bg);
-    padding: 2px 5px;
+    padding: 1px 5px;
     border-radius: 4px;
-    font-family: ui-monospace, monospace;
+    font-family: Consolas, "SF Mono", Menlo, "Droid Sans Mono", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 12px;
     color: var(--chat-text);
 }
 .chat-message-body pre {
     background: var(--chat-code-bg);
     border: 1px solid var(--chat-border);
-    border-radius: 6px;
+    border-radius: var(--radius-lg);
     padding: 10px 12px;
     margin: 8px 0;
     overflow-x: auto;
-    font-family: ui-monospace, monospace;
+    font-family: Consolas, "SF Mono", Menlo, "Droid Sans Mono", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 12px;
+    line-height: 1.5;
 }
 .chat-message-body pre code { padding: 0; background: transparent; border-radius: 0; }
 
@@ -155,7 +175,7 @@ body {
     display: inline-block;
     margin-bottom: 5px;
     font-size: 11px;
-    font-family: ui-monospace, monospace;
+    font-family: Consolas, "SF Mono", Menlo, "Droid Sans Mono", "DejaVu Sans Mono", "Courier New", monospace;
     color: var(--chat-muted);
     animation: chat-message-enter 0.35s ease;
 }
@@ -229,7 +249,7 @@ body {
 }
 
 .chat-command-prefix {
-    font-family: ui-monospace, monospace;
+    font-family: Consolas, "SF Mono", Menlo, "Droid Sans Mono", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 12px;
     color: var(--chat-text);
 }
@@ -494,7 +514,7 @@ body {
     background: rgba(0, 0, 0, 0.12);
     padding: 1px 4px;
     border-radius: 3px;
-    font-family: monospace;
+    font-family: Consolas, "SF Mono", Menlo, "Droid Sans Mono", "DejaVu Sans Mono", "Courier New", monospace;
 }
 
 /* ΓöÇΓöÇ Tool terminal block (Cursor-style collapsible) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ */
@@ -637,7 +657,7 @@ body {
     padding: 8px 10px;
     max-height: 220px;
     overflow-y: auto;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: Consolas, "SF Mono", Menlo, "Droid Sans Mono", "DejaVu Sans Mono", "Courier New", monospace;
     font-size: 11px;
     line-height: 1.55;
     color: var(--chat-text);
@@ -759,7 +779,7 @@ body {
 .chat-model-menu {
     min-width: 260px;
     max-width: 320px;
-    max-height: 280px;
+    max-height: 480px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -767,6 +787,25 @@ body {
     border-color: var(--chat-border-strong) !important;
     animation: chat-menu-enter 0.15s ease;
 }
+
+/* Agent section: check, name, status. Margins, not gap: Qt WebKit 602 has no flex gap. */
+.chat-agent-list    { flex-shrink: 0; padding: 4px 4px 2px; border-bottom: 1px solid var(--chat-border); }
+.chat-agent-head    { padding: 4px 8px 2px; font-size: var(--font-caption); color: var(--chat-placeholder); }
+.chat-agent-row     { display: flex; align-items: center; padding: 0 8px; height: 28px; border-radius: var(--radius);
+                      cursor: pointer; font-size: var(--font-small); color: var(--chat-text); }
+.chat-agent-row:hover  { background: var(--chat-button-bg); }
+.chat-agent-check   { flex-shrink: 0; width: 14px; height: 14px; margin-right: 8px; }
+.chat-agent-row.active .chat-model-option-check { opacity: 1; }
+.chat-agent-name    { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-agent-row.active .chat-agent-name { font-weight: 500; }
+.chat-agent-status  { flex-shrink: 0; margin-left: 10px; font-size: var(--font-caption); color: var(--chat-placeholder); white-space: nowrap; }
+.chat-agent-dot     { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; background: var(--chat-placeholder); }
+.chat-agent-dot.ok   { background: var(--success); }
+.chat-agent-dot.warn { background: #fbbf24; }
+.chat-agent-dot.off  { background: var(--chat-placeholder); opacity: 0.6; }
+.chat-agent-label   { flex-shrink: 0; color: var(--chat-muted); }
+.chat-agent-label:empty { display: none; }
+.chat-agent-label:after { content: "\00b7"; margin: 0 6px 0 6px; opacity: 0.5; }
 
 .chat-model-list {
     flex: 1 1 auto;
@@ -1120,11 +1159,11 @@ body {
     background: transparent;
     border: 1px solid transparent;
     color: var(--chat-placeholder);
-    border-radius: 6px;
+    border-radius: var(--radius) var(--radius) 0 0;
     cursor: pointer;
     transition: background 0.12s, color 0.12s, border-color 0.12s;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: var(--font-small);
 }
 
 .chat-tab:hover {
@@ -1133,8 +1172,8 @@ body {
 }
 
 .chat-tab.active {
-    background: var(--chat-surface);
-    border-color: var(--chat-border);
+    background: var(--chat-bg);
+    border-color: transparent;
     color: var(--chat-text);
 }
 
@@ -1402,3 +1441,147 @@ body {
 .chat-topup-pay { width: 100%; margin-bottom: 6px; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .chat-topup-pay:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
 .chat-topup-done .chat-topup-packs, .chat-topup-done .chat-topup-pay { display: none; }
+
+/* ── Composer: one raised card, 12px radius, no rule above the bottom bar ───────────────────── */
+.chat-input-glow-wrap                       { border-radius: var(--radius-xl) !important; }
+.chat-input-glow-wrap .chat-input-glow-inner,
+.chat-input-glow-wrap:not(.glow-active) .chat-input-glow-inner,
+.chat-input-glow-wrap.glow-active .chat-input-glow-inner {
+    border-radius: var(--radius-xl) !important;
+    background: var(--chat-surface) !important;
+    overflow: visible !important;        /* the "/" "@" palettes and the overflow menu open upwards out of the card */
+}
+.chat-input-row .border-t               { border-top: none !important; background: transparent !important; }
+.chat-input-row .chat-input             { font-size: var(--font-ui); }
+.chat-model-trigger                     { max-width: 230px; }
+
+/* Overflow menu (⋯) */
+.chat-overflow                          { position: relative; }
+.chat-overflow-menu {
+    position: absolute; right: 0; bottom: 100%; margin-bottom: 6px; z-index: 100;
+    min-width: 180px; padding: 4px;
+    background: var(--chat-surface); border: 1px solid var(--chat-border-strong); border-radius: var(--radius-lg);
+}
+.chat-overflow-menu .chat-bottom-icon {
+    display: flex; align-items: center; justify-content: flex-start;
+    width: 100% !important; height: 28px !important; padding: 0 8px !important;
+    border-radius: var(--radius); font-size: var(--font-small); color: var(--chat-text);
+}
+.chat-overflow-menu .chat-bottom-icon:hover { background: var(--chat-button-bg); }
+.chat-overflow-menu .chat-bottom-icon:after { content: attr(title); margin-left: 10px; white-space: nowrap; }
+
+/* ── Cursor-exact chrome ────────────────────────────────────────────────────────────────────────────────────────
+   Measured from Cursor's own theme and stylesheet: translucent-white borders and fills (composited into --chat-border
+   and --chat-input-bg), square editor tabs, one mode chip, plain-text model, round send button. */
+#chat-tab-bar { background: var(--chat-tabbar, var(--chat-bg)); position: relative; z-index: 20; }
+.chat-tab-action {
+    display: flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; padding: 0; line-height: 0;
+    border: none; border-radius: 4px; background: transparent; color: var(--chat-muted); cursor: pointer;
+}
+.chat-tab-action:hover { background: var(--chat-button-bg); color: var(--chat-text); }
+#chat-tab-actions { border-bottom: 1px solid var(--chat-border); background: var(--chat-tabbar, var(--chat-bg)); position: relative; }
+
+.chat-tab {
+    box-sizing: border-box; height: 35px; padding: 0 10px;
+    background: var(--chat-tabbar, var(--chat-bg));
+    border: none; border-right: 1px solid var(--chat-border); border-bottom: 1px solid var(--chat-border);
+    border-radius: 0; color: var(--chat-placeholder);
+    font-size: var(--font-ui); font-weight: 400;
+}
+.chat-tab:hover { background: var(--chat-tabbar, var(--chat-bg)); color: var(--chat-text); }
+.chat-tab.active { background: var(--chat-bg); color: var(--chat-text); border-bottom-color: var(--chat-bg); }
+.chat-tab-icon { flex-shrink: 0; display: block; margin-right: 6px; }
+.chat-tab-close { margin-left: 6px; width: 18px; height: 18px; border-radius: 4px; }
+
+.chat-preamble { flex-shrink: 0; margin: 0 10px; padding: 0 14px; }
+.chat-preamble-status:empty { display: none; }
+.chat-preamble-status { margin-top: 8px; font-size: var(--font-caption); color: var(--chat-muted); }
+
+.chat-overflow { position: relative; }
+#chat-tab-actions .chat-overflow-menu { top: 100%; bottom: auto; right: 0; margin: 4px 0 0 0; min-width: 200px; }
+.chat-overflow-menu, .chat-mode-menu {
+    background: var(--chat-tabbar, var(--chat-bg)); border: 1px solid var(--chat-border);
+}
+.chat-menu-info {
+    padding: 6px 8px; margin-bottom: 4px; font-size: var(--font-small); color: var(--chat-muted);
+    border-bottom: 1px solid var(--chat-border);
+}
+
+/* Composer: Cursor's input box. 8px radius, 1px translucent border, field fill, 8/10/6 padding. */
+.chat-input-glow-wrap { border-radius: 8px; }
+.chat-input-glow-inner { position: relative; z-index: 1; border-radius: 8px; background: var(--chat-input-bg); overflow: visible; }
+.chat-input-glow-wrap:not(.glow-active) .chat-input-glow-inner { box-shadow: inset 0 0 0 1px var(--chat-border); }
+.chat-input-glow-wrap.glow-active .chat-input-glow-inner { box-shadow: inset 0 0 0 1px var(--chat-border-strong); }
+.chat-input-row .chat-input { padding: 8px 10px 0 10px; line-height: 1.4; }
+.chat-composer-bottom {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 8px 6px 8px; background: transparent; border: 0;
+}
+
+/* Mode: one chip, a two-row menu above it. */
+#chat-mode-toggle { position: relative; flex-shrink: 0; }
+.chat-mode-chip {
+    display: inline-flex; align-items: center; height: 22px; padding: 0 6px 0 7px;
+    border: none; border-radius: 11px; background: var(--chat-border-strong); color: var(--chat-text);
+    font-size: var(--font-small); font-weight: 500; line-height: 1; cursor: pointer; opacity: 0.85;
+}
+.chat-mode-chip:hover { opacity: 1; }
+.chat-mode-chip-icon { flex-shrink: 0; margin-right: 4px; }
+.chat-mode-chip .chat-chevron-down { margin-left: 4px; opacity: 0.7; }
+.chat-mode-menu {
+    position: absolute; left: 0; bottom: 100%; margin-bottom: 6px; z-index: 100;
+    min-width: 130px; padding: 4px; border-radius: var(--radius-lg);
+}
+.chat-mode-menu .chat-mode-btn {
+    display: block; width: 100%; height: 28px; padding: 0 8px; text-align: left; border-radius: var(--radius);
+    background: transparent; color: var(--chat-muted); font-size: var(--font-ui); font-weight: 400;
+}
+.chat-mode-menu .chat-mode-btn:hover { background: var(--chat-button-bg); color: var(--chat-text); }
+.chat-mode-menu .chat-mode-btn.active { background: transparent; color: var(--chat-text); font-weight: 600; }
+
+/* Model: plain text and a down chevron, no pill. */
+.chat-model-trigger {
+    display: inline-flex; align-items: center; max-width: none; min-width: 0; height: 22px; padding: 0 4px;
+    border: none !important; border-radius: 4px; background: transparent !important;
+    color: var(--chat-text); font-size: var(--font-small); cursor: pointer;
+}
+.chat-model-trigger:hover { background: var(--chat-button-bg) !important; }
+.chat-model-icon { display: none; }
+.chat-model-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.chat-chevron-down { flex-shrink: 0; margin-left: 4px; opacity: 0.6; }
+
+/* Send: a round button, light fill, dark arrow. The dictation chevron shows on hover only. */
+.chat-send-circle { width: 26px; height: 26px; border-radius: 50%; }
+.chat-mic-menu-btn { width: 14px; opacity: 0; }
+.chat-mic-btn:hover + .chat-mic-menu-btn, .chat-mic-menu-btn:hover, .chat-mic-menu-btn[aria-expanded="true"] { opacity: 1; }
+
+/* User message: Cursor's bubble. Field fill, 1px translucent border, 8px radius, 8px 10px padding. */
+.chat-message-user .chat-message-body {
+    background: var(--chat-input-bg); border: 1px solid var(--chat-border);
+    border-radius: var(--radius-lg); padding: 8px 10px;
+}
+.chat-message-user .chat-message-body p { margin: 0; }
+
+/* Small muted actions under a finished reply. */
+.chat-message-actions { margin-top: 4px; }
+.chat-msg-action {
+    display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; line-height: 0;
+    border: none; border-radius: 4px; background: transparent; color: var(--chat-placeholder); cursor: pointer;
+}
+.chat-msg-action:hover { background: var(--chat-button-bg); color: var(--chat-text); }
+.chat-msg-action.copied { color: var(--chat-accent); }
+
+/* "Thought 24s": plain muted text like Cursor, no card. The chevron only shows once it is open. */
+.chat-thinking-block { background: transparent; border-radius: 0; margin: 2px 0 6px; }
+.chat-thinking-header { padding: 2px 0; font-size: var(--font-ui); }
+.chat-thinking-header:hover { background: transparent; color: var(--chat-text); }
+.chat-thinking-chevron { display: none; }
+.chat-thinking-block.expanded .chat-thinking-chevron { display: flex; margin-right: 6px; }
+.chat-thinking-body { padding-left: 0; }
+
+/* The status line above the messages ("17s ago, Thought 24 sec, model") repeated what the rows below say. */
+.chat-preamble { display: none; }
+
+/* Every row in the header menu reads the same; two of them carried a muted colour from their old toolbar rules. */
+#chat-overflow-menu button.chat-bottom-icon { color: var(--chat-text); }
