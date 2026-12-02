@@ -99,7 +99,7 @@ class LoginWindow(QDialog):
         logo.setAlignment(Qt.AlignCenter)
         pixmap = info.application_logo_pixmap(80)
         if pixmap is not None and not pixmap.isNull():
-            logo.setPixmap(pixmap)
+            logo.setPixmap(self._rounded(pixmap))
             layout.addWidget(logo)
 
         wordmark = QLabel("Zenvi")
@@ -107,6 +107,23 @@ class LoginWindow(QDialog):
         wordmark.setStyleSheet(resolve("font-size: 22px; font-weight: 600;"))
         layout.addWidget(wordmark)
         return header
+
+    @staticmethod
+    def _rounded(pixmap):
+        """The logo has an opaque black square behind it; round its corners so it reads as a tile, not a box."""
+        from qt_api import QPainter, QPainterPath, QPixmap, QRectF
+        from themes.cosmic.tokens import px
+
+        out = QPixmap(pixmap.size())
+        out.fill(Qt.transparent)
+        painter = QPainter(out)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(out.rect()), px(14), px(14))
+        painter.setClipPath(clip)
+        painter.drawPixmap(0, 0, pixmap)
+        painter.end()
+        return out
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -130,7 +147,7 @@ class LoginWindow(QDialog):
 
         self._browser_status = QLabel("Opening browser…")
         self._browser_status.setAlignment(Qt.AlignCenter)
-        self._browser_status.setStyleSheet("font-size: 14px; font-weight: 500; margin-bottom: 8px;")
+        self._browser_status.setStyleSheet(resolve("font-size: 14px; font-weight: 500; margin-bottom: 8px;"))
         layout.addWidget(self._browser_status)
 
         self._browser_sub = QLabel(
@@ -198,7 +215,7 @@ class LoginWindow(QDialog):
         self._stop_browser_thread()
         self._browser_status.setText(title)
         self._browser_sub.setText(
-            detail or "Your browser opens the Zenvi website. If you're already\n"
+            detail or "Your browser opens the Zenvi website. If you're already "
                       "signed in there, you only have to approve."
         )
         self._url_row.hide()

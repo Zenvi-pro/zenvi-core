@@ -166,7 +166,33 @@
     "setting": "video_dock_width"
   },
   {
-    "value": "thumbnail",
+    "title": "Chat Text Size",
+    "category": "UI",
+    "setting": "chat-font-size",
+    "value": "14",
+    "translate_values": false,
+    "values": [
+      {
+        "value": "13",
+        "name": "Small (13 px)"
+      },
+      {
+        "value": "14",
+        "name": "Default (14 px)"
+      },
+      {
+        "value": "15",
+        "name": "Large (15 px)"
+      },
+      {
+        "value": "16",
+        "name": "Extra large (16 px)"
+      }
+    ],
+    "type": "dropdown"
+  },
+  {
+    "value": "details",
     "title": "",
     "type": "hidden",
     "category": "UI",

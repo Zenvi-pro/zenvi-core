@@ -25,7 +25,7 @@ html[data-zenvi-webkit="1"] body {
     /* --chat-wk-bg is set by chat.js applyZenviWebKitInlineTheme() */
     background: var(--chat-wk-bg, #0a0a0a) !important;
     color: var(--chat-text, #ededed) !important;
-    font-family: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", "Helvetica Neue", Ubuntu, "Droid Sans", sans-serif;
     font-size: 13px;
     height: 100%;
     overflow: hidden;
@@ -48,7 +48,7 @@ html[data-zenvi-webkit="1"] .chat-container {
 
 /* ui-sans-serif / system-ui / ui-monospace resolve to Arial / Courier New here. */
 html[data-zenvi-webkit="1"] .font-sans {
-    font-family: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", "Helvetica Neue", Ubuntu, "Droid Sans", sans-serif;
 }
 html[data-zenvi-webkit="1"] .font-mono,
 html[data-zenvi-webkit="1"] code,
@@ -56,7 +56,7 @@ html[data-zenvi-webkit="1"] pre,
 html[data-zenvi-webkit="1"] .chat-tool-body,
 html[data-zenvi-webkit="1"] .chat-command-prefix,
 html[data-zenvi-webkit="1"] .chat-thought-badge {
-    font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+    font-family: Consolas, "SF Mono", Menlo, "Droid Sans Mono", "DejaVu Sans Mono", "Courier New", monospace;
 }
 html[data-zenvi-webkit="1"] textarea::-webkit-input-placeholder,
 html[data-zenvi-webkit="1"] input::-webkit-input-placeholder {
@@ -64,48 +64,52 @@ html[data-zenvi-webkit="1"] input::-webkit-input-placeholder {
     opacity: 1;
 }
 
-/* Tab bar */
+/* Tab strip: the tabs scroll in #chat-tabs; + and the menu sit outside it so the menu is not clipped. */
 html[data-zenvi-webkit="1"] #chat-tab-bar {
     display: -webkit-flex;
     display: flex;
     -webkit-flex-direction: row;
     flex-direction: row;
-    -webkit-align-items: center;
-    align-items: center;
+    -webkit-align-items: stretch;
+    align-items: stretch;
     -webkit-flex-shrink: 0;
     flex-shrink: 0;
-    padding: 6px 8px 0 8px;
+    height: 35px;
+    padding: 0;
+    overflow: visible;
+    background: var(--chat-tabbar, var(--chat-bg)) !important;
+}
+html[data-zenvi-webkit="1"] #chat-tabs {
+    display: -webkit-flex;
+    display: flex;
+    -webkit-flex: 1 1 auto;
+    flex: 1 1 auto;
+    min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
     white-space: nowrap;
-    /* One flat surface with the body; chat.js paints this strip --chat-bg inline. */
-    background: transparent !important;
 }
-/* Tabs shrink before they scroll, and the strip scrolls without a bar under it. */
-html[data-zenvi-webkit="1"] #chat-tab-bar::-webkit-scrollbar {
+html[data-zenvi-webkit="1"] #chat-tabs::-webkit-scrollbar {
     display: none;
 }
-/* History / new-chat stay pinned to the right edge while tabs scroll under them. */
-html[data-zenvi-webkit="1"] #chat-tab-history,
-html[data-zenvi-webkit="1"] #chat-tab-add {
-    position: -webkit-sticky;
-    z-index: 2;
-    background: var(--chat-wk-bg, #0a0a0a) !important;
+html[data-zenvi-webkit="1"] #chat-tabs::after {
+    content: "";
+    display: block;
+    -webkit-flex: 1 1 auto;
+    flex: 1 1 auto;
+    border-bottom: 1px solid var(--chat-border);
 }
-html[data-zenvi-webkit="1"] #chat-tab-bar > * {
-    margin-right: 4px;
+html[data-zenvi-webkit="1"] #chat-tab-actions {
+    display: -webkit-flex;
+    display: flex;
+    -webkit-flex: 0 0 auto;
+    flex: 0 0 auto;
+    -webkit-align-items: center;
+    align-items: center;
+    padding: 0 6px;
 }
-html[data-zenvi-webkit="1"] #chat-tab-bar > *:last-child {
-    margin-right: 0;
-}
-/* Butted together, with the bar's right padding covered, so no tab shows through. */
-html[data-zenvi-webkit="1"] #chat-tab-history {
-    right: 24px;
-    margin-right: 0;
-}
-html[data-zenvi-webkit="1"] #chat-tab-add {
-    right: 0;
-    box-shadow: 8px 0 0 var(--chat-wk-bg, #0a0a0a);
+html[data-zenvi-webkit="1"] #chat-tab-actions > * + * {
+    margin-left: 2px;
 }
 
 /* Messages — flex-1 scroll (0% basis so WebKit gives remaining height reliably) */
@@ -171,7 +175,10 @@ html[data-zenvi-webkit="1"] .flex.items-center.gap-1\.5 > *:first-child {
 
 /* Command palette: avoid CSS grid */
 html[data-zenvi-webkit="1"] .chat-command-item {
-    display: block;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-align-items: center;
+    align-items: center;
     width: 100%;
 }
 html[data-zenvi-webkit="1"] .chat-command-palette {
@@ -179,7 +186,9 @@ html[data-zenvi-webkit="1"] .chat-command-palette {
 }
 html[data-zenvi-webkit="1"] .chat-command-item > span {
     display: block;
-    margin-bottom: 2px;
+}
+html[data-zenvi-webkit="1"] .chat-command-item > .chat-command-label {
+    display: none;
 }
 html[data-zenvi-webkit="1"] .chat-mention-item {
     display: -webkit-flex;
@@ -197,11 +206,11 @@ html[data-zenvi-webkit="1"] .chat-mention-item:hover {
     background: var(--chat-button-bg, #1f1f1f);
 }
 html[data-zenvi-webkit="1"] .chat-mention-item.active {
-    background: var(--accent-soft);
+    background: var(--chat-border-strong);
 }
 
 html[data-zenvi-webkit="1"] .chat-command-item.active {
-    background: var(--accent-soft) !important;
+    background: var(--chat-border-strong) !important;
 }
 
 /* Message enter animation — vendor prefixed */
@@ -235,7 +244,7 @@ html[data-zenvi-webkit="1"] .chat-input-glow-border {
     border: none;
 }
 html[data-zenvi-webkit="1"] .chat-input-glow-wrap.glow-active .chat-input-glow-inner {
-    box-shadow: inset 0 0 0 1px var(--chat-accent, #3a72f5);
+    box-shadow: inset 0 0 0 1px var(--chat-border-strong);
 }
 /* The "/" and "@" palettes are mounted inside the card and open upwards out of it. */
 html[data-zenvi-webkit="1"] .chat-input-glow-inner {
@@ -347,8 +356,8 @@ html[data-zenvi-webkit="1"] .chat-send-circle svg {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: 16px;
-    height: 16px;
+    width: 12px;
+    height: 12px;
     margin: 0;
     padding: 0;
     display: block;
@@ -373,7 +382,7 @@ html[data-zenvi-webkit="1"] .chat-bottom-icon {
     transition: background 0.12s ease, color 0.12s ease;
 }
 
-/* Tabs — gap → margin */
+/* Tabs: square editor tabs. Title shrinks (ellipsis) before the tab does. */
 html[data-zenvi-webkit="1"] .chat-tab {
     display: -webkit-inline-flex;
     display: inline-flex;
@@ -381,26 +390,38 @@ html[data-zenvi-webkit="1"] .chat-tab {
     align-items: center;
     -webkit-flex: 0 1 auto;
     flex: 0 1 auto;
-    min-width: 104px;
-    max-width: 180px;
+    min-width: 120px;
+    max-width: 220px;
     overflow: hidden;
-    -webkit-transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
-    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    -webkit-transition: color 0.12s ease;
+    transition: color 0.12s ease;
 }
 html[data-zenvi-webkit="1"] .chat-tab > * + * {
     margin-left: 6px;
 }
-/* align-items: center is not honoured inside a <button> flex container here. */
+html[data-zenvi-webkit="1"] .chat-tab > .chat-tab-icon + * {
+    margin-left: 0;
+}
 html[data-zenvi-webkit="1"] .chat-tab-processing,
 html[data-zenvi-webkit="1"] .chat-tab-badge {
-    margin-top: 6px;
+    margin-top: 0;
 }
+/* The unread dot only takes room when there is something unread; close shows on the active or hovered tab. */
+html[data-zenvi-webkit="1"] .chat-tab-badge { display: none; }
+html[data-zenvi-webkit="1"] .chat-tab.has-unread .chat-tab-badge { display: block; }
+html[data-zenvi-webkit="1"] .chat-tab .chat-tab-close { display: none; }
+html[data-zenvi-webkit="1"] .chat-tab.active .chat-tab-close,
+html[data-zenvi-webkit="1"] .chat-tab:hover .chat-tab-close { display: -webkit-inline-flex; display: inline-flex; }
 html[data-zenvi-webkit="1"] .chat-tab-title {
     -webkit-flex: 1 1 auto;
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-align: left;
+}
+html[data-zenvi-webkit="1"] .chat-mode-menu .chat-mode-btn + .chat-mode-btn {
+    margin-left: 0;
 }
 
 /* Activity row icon spin (matches .activity-icon svg in chat.css) */

@@ -35,10 +35,10 @@ from qt_api import Qt, QSize, QDir
 from qt_api import (
     QWidget, QDialog, QMessageBox, QFileDialog, QDialogButtonBox,
     QVBoxLayout, QHBoxLayout, QSizePolicy,
-    QScrollArea, QLabel, QLineEdit, QPushButton,
+    QScrollArea, QLabel, QLineEdit, QPushButton, QFrame,
     QDoubleSpinBox, QComboBox, QCheckBox, QSpinBox, QStyle,
 )
-from qt_api import QKeySequence, QIcon
+from qt_api import QKeySequence, QIcon, QPixmap, QPainter, QColor
 
 from classes import info, ui_util, tabstops
 from classes import openshot_rc  # noqa
@@ -47,7 +47,7 @@ from classes.settings import apply_openmp_settings
 from classes.language import get_all_languages
 from classes.logger import log
 from classes.metrics import track_metric_screen
-from themes.cosmic.tokens import resolve
+from themes.cosmic.tokens import px, resolve
 
 import openshot
 
@@ -129,6 +129,9 @@ class Preferences(QDialog):
 
         # Tested hardware modes (default cpu mode with graphics card 0)
         self.hardware_tests_cards = {0: [0, ]}
+
+        # Cursor-style category list on the left; the tab widget stays the single source of truth
+        self._install_category_nav()
 
         # Populate preferences
         self.Populate()
@@ -228,6 +231,7 @@ class Preferences(QDialog):
                 tabWidget.setObjectName("PreferencePanel")
                 tabWidget.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
                 tabWidget.setLayout(layout)
+                self._add_page_title(layout, _(category))
                 scroll_area.setWidget(tabWidget)
                 scroll_area.setObjectName(category)
 
@@ -252,6 +256,7 @@ class Preferences(QDialog):
             tabWidget.setObjectName("PreferencePanel")
             tabWidget.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
             tabWidget.setLayout(layout)
+            self._add_page_title(layout, _(category))
             scroll_area.setWidget(tabWidget)
             scroll_area.setObjectName(category)
             self.tabCategories.addTab(scroll_area, _(category))
@@ -267,6 +272,10 @@ class Preferences(QDialog):
             if self.category_sort.get(category):
                 # Sort this category by translated title
                 params.sort(key=lambda setting: _(setting.get("title")))
+
+            # Settings sit in rounded cards (one per group, rows split by hairlines). A label-only entry
+            # is a group heading and starts the next card.
+            card_layout = None
 
             # Loop through settings for each category
             for param in params:
@@ -483,9 +492,15 @@ class Preferences(QDialog):
                         elif k == "No acceleration" or i == 0:
                             icon = QIcon(":/hw/hw-accel-none.svg")
 
+                        if param["setting"] == "theme":
+                            icon = self._theme_swatch(v)
+                            if icon:
+                                widget.setIconSize(QSize(36, 14))
+
                         # add dropdown item
                         if icon:
-                            widget.setIconSize(QSize(60, 18))
+                            if param["setting"] != "theme":
+                                widget.setIconSize(QSize(60, 18))
                             widget.addItem(icon, _(k), v)
                         else:
                             widget.addItem(_(k), v)
@@ -504,19 +519,61 @@ class Preferences(QDialog):
                     label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
                     widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
 
-                    # Create HBox layout
+                    # Cursor's settings row: the label takes the room, the control sits at the right at its own width
                     layout_hbox = QHBoxLayout()
-                    layout_hbox.addWidget(label)
-                    layout_hbox.addWidget(widget)
+                    layout_hbox.setContentsMargins(px(14), px(12), px(14), px(12))
+                    layout_hbox.setSpacing(px(20))
+                    label.setMinimumWidth(0)
+                    label.setWordWrap(True)
+                    label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+                    if isinstance(widget, QLineEdit):
+                        # a shortcut is a short key chip; a path or command is a wider box
+                        short = category == "Keyboard"
+                        widget.setMinimumWidth(px(130 if short else 240))
+                        widget.setMaximumWidth(px(200 if short else 380))
+                        widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                    elif isinstance(widget, QCheckBox):
+                        widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+                    else:
+                        widget.setMinimumWidth(px(200 if isinstance(widget, QComboBox) else 150))
+                        if isinstance(widget, QComboBox):
+                            # show the whole choice ("On this computer: Embedding..."), up to a sane width
+                            widget.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+                            widget.setMaximumWidth(px(380))
+                        widget.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+                    layout_hbox.addWidget(label, 1)
+                    layout_hbox.addWidget(widget, 0, Qt.AlignRight | Qt.AlignVCenter)
 
                     if (extraWidget):
                         layout_hbox.addWidget(extraWidget)
 
-                    # Add widget to layout
-                    tabWidget.layout().addLayout(layout_hbox)
+                    # Add the row to the open card (a new card if none is open), with a rule inset 12px above it
+                    if card_layout is None:
+                        card = QFrame()
+                        card.setObjectName("prefCard")
+                        card_layout = QVBoxLayout(card)
+                        card_layout.setContentsMargins(0, 0, 0, 0)
+                        card_layout.setSpacing(0)
+                        tabWidget.layout().addWidget(card)
+                    else:
+                        rule_box = QWidget()
+                        rule_box.setObjectName("prefRuleBox")
+                        rule_layout = QHBoxLayout(rule_box)
+                        rule_layout.setContentsMargins(px(12), 0, px(12), 0)
+                        rule = QFrame()
+                        rule.setObjectName("prefRule")
+                        rule.setFixedHeight(1)
+                        rule_layout.addWidget(rule)
+                        card_layout.addWidget(rule_box)
+                    row = QFrame()
+                    row.setObjectName("prefRow")
+                    row.setLayout(layout_hbox)
+                    card_layout.addWidget(row)
                     self.register_setting_widget(param, widget, label)
                 elif (label and filterFound):
-                    # Add widget to layout
+                    # A heading: close the open card and put the label above the next one
+                    card_layout = None
+                    label.setObjectName("prefGroupLabel")
                     tabWidget.layout().addWidget(label)
 
             if category == "AI" and filterFound:
@@ -532,7 +589,125 @@ class Preferences(QDialog):
         # Delete all tabs and widgets
         self.DeleteAllTabs(onlyInVisible=True)
 
+        self._sync_category_nav()
         self._apply_tab_order()
+
+    @staticmethod
+    def _add_page_title(layout, text):
+        """Each settings page starts with its name, as in Cursor's settings (17px / 500). *text* is already translated."""
+        layout.setSpacing(12)
+        title = QLabel(text)
+        title.setObjectName("prefPageTitle")
+        layout.addWidget(title)
+
+    _theme_swatches = {}
+
+    @classmethod
+    def _theme_swatch(cls, name):
+        """A small bg / panel / accent swatch for a colour theme in the theme dropdown (None for the old themes)."""
+        from themes.cosmic.tokens import PALETTES, palette_tokens
+        if name not in PALETTES:
+            return None
+        icon = cls._theme_swatches.get(name)
+        if icon is None:
+            colors = palette_tokens(name)
+            pixmap = QPixmap(36, 14)
+            pixmap.fill(QColor(colors["hairline"]))
+            painter = QPainter(pixmap)
+            for index, key in enumerate(("bg", "surface", "accent")):
+                painter.fillRect(1 + index * 11, 1, 11, 12, QColor(colors[key]))
+            painter.end()
+            icon = cls._theme_swatches[name] = QIcon(pixmap)
+        return icon
+
+    def _install_category_nav(self):
+        """Show the categories as a list on the left instead of a tab strip across the top.
+
+        The QTabWidget keeps every page and all the code that reads the current tab; only its tab bar is
+        hidden. The list mirrors the tabs and drives them, so nothing else in this dialog changes.
+        """
+        from qt_api import QHBoxLayout, QListWidget
+
+        layout = self.layout()
+        index = layout.indexOf(self.tabCategories)
+        if index < 0:
+            return
+        self.navList = QListWidget(self)
+        self.navList.setObjectName("prefsNav")
+        self.navList.setFocusPolicy(Qt.NoFocus)
+        self.navList.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # Like Cursor's settings: the search box sits above the category list in one left column
+        from qt_api import QShortcut, QVBoxLayout
+        side = QWidget(self)
+        side.setObjectName("prefsSide")
+        side.setFixedWidth(px(235))
+        column = QVBoxLayout(side)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(px(8))
+        layout.removeWidget(self.txtSearch)
+        self.txtSearch.setPlaceholderText(get_app()._tr("Search settings") + "  Ctrl+F")
+        column.addWidget(self.txtSearch)
+        column.addWidget(self.navList, 1)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(px(12))
+        layout.removeWidget(self.tabCategories)
+        row.addWidget(side)
+        row.addWidget(self.tabCategories, 1)
+        layout.insertLayout(0, row)  # above the Restore Defaults row, whatever was removed before it
+        find = QShortcut(QKeySequence.Find, self)
+        find.setContext(Qt.WidgetWithChildrenShortcut)
+        find.activated.connect(self.focus_search)
+        self.tabCategories.tabBar().hide()
+        self.navList.currentRowChanged.connect(self._nav_row_changed)
+        self.tabCategories.currentChanged.connect(self._tab_changed_for_nav)
+        # A tall page (Keyboard has 80+ shortcuts) must scroll, not stretch the dialog to the screen
+        from qt_api import QLayout
+        layout.setSizeConstraint(QLayout.SetNoConstraint)
+        self.setMinimumSize(900, 620)
+        # A settings page, not a small popup: about 70% x 80% of the app window, within sane bounds
+        window = get_app().window
+        if window is not None:
+            self.resize(min(1400, max(900, int(window.width() * 0.7))), min(960, max(620, int(window.height() * 0.8))))
+        else:
+            self.resize(1040, 720)
+
+    def focus_search(self):
+        self.txtSearch.setFocus()
+        self.txtSearch.selectAll()
+
+    def embed(self):
+        """Become a page inside the main window (a tab in the preview area) instead of a popup dialog.
+
+        Escape and the tab's close button end it the same way the dialog's Close did (the finished signal).
+        """
+        self.setWindowFlags(Qt.Widget)
+        self.setMinimumSize(0, 0)
+        self.setSizeGripEnabled(False)
+        self.buttonBox.hide()  # the tab's close button replaces the dialog's Close
+        self._embedded = True
+
+    def _sync_category_nav(self):
+        nav = getattr(self, "navList", None)
+        if nav is None:
+            return
+        nav.blockSignals(True)
+        nav.clear()
+        for i in range(self.tabCategories.count()):
+            nav.addItem(self.tabCategories.tabText(i))
+        nav.setCurrentRow(self.tabCategories.currentIndex())
+        nav.blockSignals(False)
+
+    def _nav_row_changed(self, row):
+        if 0 <= row < self.tabCategories.count():
+            self.tabCategories.setCurrentIndex(row)
+
+    def _tab_changed_for_nav(self, index):
+        nav = getattr(self, "navList", None)
+        if nav is not None and nav.currentRow() != index:
+            nav.blockSignals(True)
+            nav.setCurrentRow(index)
+            nav.blockSignals(False)
 
     def open_integrations(self):
         from windows.integrations import IntegrationsDialog

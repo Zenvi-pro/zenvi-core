@@ -302,6 +302,7 @@ def _fake_window(chat_ui, order):
     w._push_attachments_to_js = lambda: None
     w._on_credits_balance = lambda b: chat_ui.AIChatWindow._on_credits_balance(w, b)
     w._paint_cached_credits = lambda: chat_ui.AIChatWindow._paint_cached_credits(w)
+    w.refresh_theme_colors = lambda: chat_ui.AIChatWindow.refresh_theme_colors(w)  # the real colour push
     return w
 
 

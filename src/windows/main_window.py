@@ -79,6 +79,7 @@ from classes.thumbnail import httpThumbnailServerThread, httpThumbnailException
 from classes.timeline import TimelineSync
 from classes.docking import DockingMixin
 from themes.manager import ThemeName
+from themes.cosmic.tokens import px as tokens_px
 from windows.models.effects_model import EffectsModel
 from windows.models.emoji_model import EmojisModel
 from windows.models.files_model import FilesModel
@@ -788,6 +789,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionAnimatedTitle_trigger(self):
         # show dialog
         from windows.animated_title import AnimatedTitle
+        if self.open_dialog_page("animated-title", get_app()._tr("Animated Title"), AnimatedTitle):
+            return
         win = AnimatedTitle()
         # Run the dialog event loop - blocking interaction on this window during that time
         result = win.exec_()
@@ -799,6 +802,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionAnimation_trigger(self):
         # show dialog
         from windows.animation import Animation
+        if self.open_dialog_page("animation", get_app()._tr("Animation"), Animation):
+            return
         win = Animation()
         # Run the dialog event loop - blocking interaction on this window during that time
         result = win.exec_()
@@ -810,6 +815,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionTitle_trigger(self):
         # show dialog
         from windows.title_editor import TitleEditor
+        if self.open_dialog_page("title-editor", get_app()._tr("Title"), TitleEditor):
+            return
         win = TitleEditor()
         # Run the dialog event loop - blocking interaction on this window during that time
         win.exec_()
@@ -827,6 +834,11 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
 
         # show dialog for editing title
         from windows.title_editor import TitleEditor
+        if self.open_dialog_page(
+                "title-edit:%s" % file_path, get_app()._tr("Edit Title"),
+                lambda: TitleEditor(edit_file_path=file_path),
+                on_closed=lambda: self.FileUpdated.emit(file_id)):
+            return  # the thumbnail refreshes when the tab closes
         win = TitleEditor(edit_file_path=file_path)
         # Run the dialog event loop - blocking interaction on this window during that time
         win.exec_()
@@ -1607,6 +1619,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionExportVideo_trigger(self, checked=True):
         # show window
         from windows.export import Export
+        if self.open_dialog_page("export", get_app()._tr("Export"), Export):
+            return  # open as a tab; the dialog finishes (and closes its tab) on its own
         win = Export()
         # Run the dialog event loop - blocking interaction on this window during this time
         result = win.exec_()
@@ -1652,8 +1666,186 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         # Update the preview
         self.refreshFrameSignal.emit()
 
+    # ── Pages in the preview area (Settings opens here as a tab, like Cursor's Settings tab) ──────────────────────
+
+    def _install_preview_pages(self):
+        """Let the preview area hold more than the preview: a tab strip above a stack, preview first.
+
+        The strip stays hidden until a page is opened, so the preview looks and behaves exactly as before.
+        """
+        if getattr(self, "previewStack", None) is not None:
+            return
+        dock = getattr(self, "dockVideo", None)
+        contents = dock.widget() if dock is not None else None
+        if contents is None:
+            return
+        try:
+            from qt_api import QStackedWidget, QVBoxLayout
+            from windows.page_tabs import PageTabs
+
+            host = QWidget(dock)
+            host.setObjectName("previewPages")
+            layout = QVBoxLayout(host)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            self.pageTabs = PageTabs(host)
+            self.previewStack = QStackedWidget(host)
+            layout.addWidget(self.pageTabs)
+            layout.addWidget(self.previewStack, 1)
+            self.previewStack.addWidget(contents)
+            dock.setWidget(host)
+            self.pageTabs.add_tab(get_app()._tr("Preview"), closable=False)
+            self.pageTabs.set_current(0)  # always shown: the preview has an editor-style tab header, like Cursor's
+            self._page_widgets = [contents]
+            self._open_pages = {}
+            self.pageTabs.currentChanged.connect(self._show_page_index)
+            self.pageTabs.closeRequested.connect(self._request_close_index)
+        except Exception:
+            log.error("Could not set up the preview pages; Settings will open as a dialog", exc_info=True)
+            self.previewStack = None
+
+    def preview_pages_ready(self):
+        return getattr(self, "previewStack", None) is not None
+
+    def open_page(self, key, title, widget, on_closed=None):
+        """Open *widget* as a tab in the preview area (or select it if *key* is already open)."""
+        existing = self._open_pages.get(key)
+        if existing is not None:
+            self._select_page(existing["widget"])
+            return existing["widget"]
+        self.previewStack.addWidget(widget)
+        self._page_widgets.append(widget)
+        self.pageTabs.add_tab(title, closable=True)
+        self._open_pages[key] = {"widget": widget, "on_closed": on_closed}
+        self._select_page(widget)
+        self._grow_preview_area(True)
+        return widget
+
+    def _grow_preview_area(self, grow):
+        """Give an open page most of the height (the timeline shrinks to its minimum) so a whole settings or export
+        form is visible, and put the split back when the last page closes."""
+        video = getattr(self, "dockVideo", None)
+        timeline = getattr(self, "dockTimeline", None)
+        if video is None or timeline is None:
+            return
+        if grow and getattr(self, "_split_before_pages", None) is None:
+            if video.isFloating() or timeline.isFloating() or not timeline.isVisible():
+                return
+            self._split_before_pages = (video.height(), timeline.height())
+            keep = max(timeline.minimumSizeHint().height(), tokens_px(150))
+            self.resizeDocks([video, timeline], [video.height() + timeline.height() - keep, keep], Qt.Vertical)
+        elif not grow and getattr(self, "_split_before_pages", None):
+            video_height, timeline_height = self._split_before_pages
+            self._split_before_pages = None
+            self.resizeDocks([video, timeline], [video_height, timeline_height], Qt.Vertical)
+
+    def close_page(self, widget):
+        if widget in self._page_widgets:
+            self._close_page_index(self._page_widgets.index(widget))
+
+    def _select_page(self, widget):
+        index = self._page_widgets.index(widget)
+        self.pageTabs.set_current(index)
+        self.previewStack.setCurrentWidget(widget)
+        self.pageTabs.setVisible(True)
+
+    def _show_page_index(self, index):
+        if 0 <= index < len(self._page_widgets):
+            self.previewStack.setCurrentWidget(self._page_widgets[index])
+
+    def _request_close_index(self, index):
+        """The tab's close button: a dialog page is rejected the way its Close or Cancel would (it may need to
+        stop work first); that ends in the dialog's finished signal, which closes the page."""
+        if index <= 0 or index >= len(self._page_widgets):
+            return
+        widget = self._page_widgets[index]
+        dialog = getattr(widget, "_dialog", None) or (widget if hasattr(widget, "reject") else None)
+        if dialog is not None:
+            dialog.reject()
+        if widget in self._page_widgets:  # a dialog that did not finish: close the tab anyway
+            self._close_page_index(self._page_widgets.index(widget))
+
+    def open_dialog_page(self, key, title, make_dialog, on_closed=None, on_finished=None):
+        """Show an ordinary dialog as a tab in the preview area instead of a popup. False if pages are not available
+        (another theme), so the caller opens the dialog the old way."""
+        theme = get_app().theme_manager.get_current_theme() if get_app().theme_manager else None
+        if not (self.preview_pages_ready() and theme and theme.name in ThemeName.cosmic_names()):
+            return False
+        existing = self._open_pages.get(key)
+        if existing is not None:
+            self._select_page(existing["widget"])
+            return True
+        from qt_api import QFrame, QScrollArea
+        dialog = make_dialog()
+        dialog.setWindowFlags(Qt.Widget)
+        dialog.setSizeGripEnabled(False)
+        host = QScrollArea()
+        host.setObjectName("dialogPage")
+        host.setFrameShape(QFrame.NoFrame)
+        host.setWidgetResizable(True)
+        host.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        host.setWidget(dialog)
+        host._dialog = dialog
+        def done(result=0, h=host):
+            if on_finished is not None:  # a dialog that hands a value back: read it before the tab goes
+                try:
+                    on_finished(result)
+                except Exception:
+                    log.error("A dialog page's finish step failed", exc_info=True)
+            self.close_page(h)
+
+        dialog.finished.connect(done)
+        self.open_page(key, title, host, on_closed=on_closed)
+        dialog.show()
+        return True
+
+    def _close_page_index(self, index):
+        if index <= 0 or index >= len(self._page_widgets):
+            return  # the preview itself is not a page that closes
+        widget = self._page_widgets.pop(index)
+        key = next((k for k, v in self._open_pages.items() if v["widget"] is widget), None)
+        entry = self._open_pages.pop(key, None) if key is not None else None
+        self.pageTabs.remove_tab(index)
+        self.previewStack.removeWidget(widget)
+        widget.hide()
+        widget.deleteLater()
+        self._select_page(self._page_widgets[min(index - 1, len(self._page_widgets) - 1)])
+        if len(self._page_widgets) == 1:
+            self._grow_preview_area(False)
+        if entry and entry.get("on_closed"):
+            entry["on_closed"]()
+
+    def _open_settings_page(self):
+        """Settings as a tab in the preview area, like Cursor's Settings tab, instead of a modal popup."""
+        existing = self._open_pages.get("settings")
+        if existing is not None:
+            self._select_page(existing["widget"])
+            return
+        # Stop preview playback while Settings is open, as the dialog did
+        self.SpeedSignal.emit(0)
+        self.PauseSignal.emit()
+        from windows.preferences import Preferences
+        page = Preferences()
+        page.embed()
+        page.finished.connect(lambda _result=0, p=page: self.close_page(p))
+        self.open_page("settings", get_app()._tr("Settings"), page, on_closed=self._settings_page_closed)
+        page.show()
+        page.focus_search()
+
+    def _settings_page_closed(self):
+        get_app().get_settings().save()
+        # Chat text size (and any theme change) reach the chat page now, not at the next start
+        chat = getattr(self, "dockAIChat", None)
+        if chat is not None and getattr(chat, "_chat_web_initial_sync_done", False):
+            chat.refresh_theme_colors()
+
     def actionPreferences_trigger(self, checked=True):
         log.debug("Showing preferences dialog")
+
+        theme = get_app().theme_manager.get_current_theme() if get_app().theme_manager else None
+        if self.preview_pages_ready() and theme and theme.name in ThemeName.cosmic_names():
+            self._open_settings_page()
+            return
 
         # Stop preview thread
         self.SpeedSignal.emit(0)
@@ -1676,6 +1868,11 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         # Save settings
         s = get_app().get_settings()
         s.save()
+
+        # Chat text size (and any theme change) reach the chat page now, not at the next start
+        chat = getattr(self, "dockAIChat", None)
+        if chat is not None and getattr(chat, "_chat_web_initial_sync_done", False):
+            chat.refresh_theme_colors()
 
     def actionSignOut_trigger(self, checked=True):
         """Sign out of the Zenvi account and prompt re-login."""
@@ -1725,6 +1922,14 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionAbout_trigger(self, checked=True):
         """Show about dialog"""
         from windows.about import About
+
+        def make_about():
+            about = About()
+            about.setObjectName("aboutDialog")
+            return about
+
+        if self.open_dialog_page("about", get_app()._tr("About"), make_about):
+            return
         win = About()
         win.setObjectName("aboutDialog")
         # Run the dialog event loop - blocking interaction on this window during this time
@@ -2767,6 +2972,24 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
             # Get current project profile description
             current_project_profile_desc = get_app().project.get(['profile'])
 
+            holder = {}
+
+            def make_profile_dialog():
+                holder["win"] = Profile(current_project_profile_desc)
+                return holder["win"]
+
+            def profile_chosen(result):
+                chosen = getattr(holder.get("win"), "selected_profile", None)
+                if result == QDialog.Accepted and chosen:
+                    from classes.project_profile import record_from_openshot_profile
+                    self.apply_project_profile(record_from_openshot_profile(chosen))
+                # Enable video caching again, whichever way the tab was closed
+                openshot.Settings.Instance().ENABLE_PLAYBACK_CACHING = True
+
+            if self.open_dialog_page("profile", get_app()._tr("Choose Profile"), make_profile_dialog,
+                                     on_finished=profile_chosen):
+                return  # the choice is applied when its tab finishes
+
             win = Profile(current_project_profile_desc)
             result = win.exec_()
             profile = win.selected_profile
@@ -3254,6 +3477,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
 
         # show dialog
         from windows.file_properties import FileProperties
+        if self.open_dialog_page("file-properties:%s" % f.id, get_app()._tr("File Properties"), lambda: FileProperties(f)):
+            return
         win = FileProperties(f)
         # Run the dialog event loop - blocking interaction on this window during that time
         result = win.exec_()
@@ -3265,6 +3490,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionExportFiles_trigger(self):
         from windows.export_clips import clipExportWindow
         f = self.selected_files()
+        if self.open_dialog_page("export-clips", get_app()._tr("Export Clips"), lambda: clipExportWindow(export_clips_arg=f)):
+            return
         exp = clipExportWindow(export_clips_arg=f)
         try:
             exp.exec_()
@@ -3813,6 +4040,39 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
             self.tutorial_manager.process_visibility()
 
 
+    def _set_status_project_info(self, name, profile, unsaved):
+        """Right-hand status bar text: project name, an unsaved dot, and the profile (resolution and fps).
+
+        Driven by SetWindowTitle, which already runs on every project, profile and save-state change, so the
+        status bar needs no timer and no polling. Themes that hide the status bar are unaffected.
+        """
+        status = getattr(self, "statusBar", None)
+        if status is None:
+            return
+        label = getattr(self, "_status_project_label", None)
+        if label is None:
+            from qt_api import QLabel
+            label = QLabel(status)
+            label.setObjectName("statusProjectInfo")
+            status.addPermanentWidget(label)
+            self._status_project_label = label
+        label.setText("%s%s   \u00b7   %s" % (name, " \u2022" if unsaved else "", profile))
+
+    def set_status_credits(self, balance):
+        """Credits left, at the right of the status bar (they used to sit in the chat header)."""
+        status = getattr(self, "statusBar", None)
+        if status is None:
+            return
+        label = getattr(self, "_status_credits_label", None)
+        if label is None:
+            from qt_api import QLabel
+            label = QLabel(status)
+            label.setObjectName("statusCreditsInfo")
+            status.insertPermanentWidget(0, label)
+            self._status_credits_label = label
+        label.setVisible(balance is not None and balance >= 0)
+        label.setText("%s credits" % balance if balance is not None and balance >= 0 else "")
+
     def SetWindowTitle(self, profile=None):
         """ Set the window title based on a variety of factors """
 
@@ -3842,6 +4102,9 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
                 title = "%s %s [%s] - %s" % (
                     save_indicator, filename, profile, info.PRODUCT_NAME)
             self.setWindowTitle(title)
+            self._set_status_project_info(
+                _("Untitled Project") if not app.project.current_filepath else filename,
+                profile, bool(save_indicator))
 
         # Preview/save threads also call this; QAction.setEnabled must stay on the GUI thread.
         invoke_on_gui(_apply, context=self)
@@ -3988,7 +4251,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         s.set('hidden_docks', hidden)
         dock = getattr(self, "dockTimeline", None)
         if dock:
-            s.set('timeline_height', dock.height())
+            before = getattr(self, "_split_before_pages", None)  # a page is open: keep the real height, not the squeezed one
+            s.set('timeline_height', before[1] if before else dock.height())
         dock = getattr(self, "dockVideo", None)
         if dock:
             s.set('video_dock_width', dock.width())
@@ -4596,6 +4860,101 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
             return True
         return self.saved_state == qt_types.str_to_bytes(_DEFAULT_WINDOW_STATE)
 
+    def _dock_plan_with_media_tabs(self, hidden_names=()):
+        """Keep the Plan panel as one more vertical tab beside the media (Files, Transitions, Effects, Emojis).
+
+        Saved layouts remember it on the right, so this runs after every restore. It leaves the panel alone when the
+        user closed it, floated it, or already has it in that tab group, and Files stays the open tab.
+        """
+        plan = getattr(self, "dockPlan", None)
+        files = getattr(self, "dockFiles", None)
+        if plan is None or files is None or "dockPlan" in (hidden_names or ()) or plan.isFloating():
+            return
+        try:
+            if self.dockWidgetArea(files) == Qt.NoDockWidgetArea or plan in self.tabifiedDockWidgets(files):
+                return
+            self.tabifyDockWidget(files, plan)
+            plan.show()
+            files.raise_()
+        except Exception:
+            # Layout polish must never stop the app from opening; the Plan panel just stays where it was
+            log.error("Could not dock the Plan panel with the media tabs", exc_info=True)
+
+    # One key per region, like Cursor's sidebar / panel / chat toggles. They are kept apart from the configurable
+    # keyboard settings (initShortcuts rebuilds those); none of these keys is used by any default shortcut.
+    PANEL_SHORTCUTS = (
+        ("Ctrl+B", "media"),       # the left tab group: Files, Transitions, Effects, Emojis, Plan
+        ("Ctrl+Alt+B", "chat"),    # the chat
+        ("Ctrl+Alt+J", "timeline"),
+    )
+
+    # Two whole-window arrangements, like Cursor's Editor / Agents switch: the human edits with everything
+    # showing, or the assistant drives and only the preview and the chat stay.
+    LAYOUT_PRESETS = {
+        "editor": {"media": True, "chat": True, "timeline": True},
+        "agent": {"media": False, "chat": True, "timeline": False},
+    }
+    PRESET_SHORTCUTS = (("Ctrl+Alt+1", "editor"), ("Ctrl+Alt+2", "agent"))
+
+    def _install_panel_shortcuts(self):
+        """Create the collapse/expand shortcuts once the docks exist."""
+        if getattr(self, "_panel_shortcuts", None):
+            return
+        self._panel_shortcuts = []
+        for key, region in self.PANEL_SHORTCUTS:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setContext(Qt.WindowShortcut)
+            shortcut.activated.connect(lambda region=region: self.toggle_panel(region))
+            self._panel_shortcuts.append(shortcut)
+        for key, preset in self.PRESET_SHORTCUTS:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setContext(Qt.WindowShortcut)
+            shortcut.activated.connect(lambda preset=preset: self.apply_layout_preset(preset))
+            self._panel_shortcuts.append(shortcut)
+
+    def _panel_docks(self, region):
+        """The docks that make up one collapsible region."""
+        if region == "media":
+            files = getattr(self, "dockFiles", None)
+            if files is None:
+                return []
+            return [files] + list(self.tabifiedDockWidgets(files))
+        dock = getattr(self, {"chat": "dockAIChat", "timeline": "dockTimeline"}.get(region, ""), None)
+        return [dock] if dock is not None else []
+
+    def toggle_panel(self, region):
+        """Collapse a region if any of it is showing; bring back what was showing if it is all hidden."""
+        docks = self._panel_docks(region)
+        if not docks:
+            return
+        memory = self.__dict__.setdefault("_collapsed_panels", {})
+        sizes = self.__dict__.setdefault("_collapsed_sizes", {})
+        showing = [dock for dock in docks if dock.isVisible()]
+        vertical = region == "timeline"
+        if showing:
+            memory[region] = showing
+            # A hidden dock gives its space away; remember it so the panel comes back the size it was
+            sizes[region] = showing[0].height() if vertical else showing[0].width()
+            for dock in showing:
+                dock.hide()
+        else:
+            for dock in memory.get(region) or docks[:1]:
+                dock.show()
+            docks[0].raise_()
+            size = sizes.get(region)
+            if size:
+                self.resizeDocks([docks[0]], [size], Qt.Vertical if vertical else Qt.Horizontal)
+
+    def apply_layout_preset(self, name):
+        """Show or hide each region to match a preset, using the same toggle (and memory) as the single keys."""
+        wanted = self.LAYOUT_PRESETS.get(name)
+        if not wanted:
+            return
+        for region, show in wanted.items():
+            docks = self._panel_docks(region)
+            if docks and any(dock.isVisible() for dock in docks) != show:
+                self.toggle_panel(region)
+
     def _apply_default_ai_chat_dock(self):
         """Show Zenvi Assistant docked on the right (default layout)."""
         if not getattr(self, "dockAIChat", None):
@@ -4614,6 +4973,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         self._apply_saved_dock_sizes()
         if self._is_first_launch or self._is_default_window_state():
             self._apply_default_ai_chat_dock()
+        self._dock_plan_with_media_tabs(hidden_names)
+        self._install_panel_shortcuts()
         # Panels restored as floating need their dockable title bar back
         self.style_dock_widgets()
         if self._active_builtin_view() == "recording":
@@ -5608,7 +5969,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         theme = None
         if get_app().theme_manager:
             theme = get_app().theme_manager.get_current_theme()
-        is_cosmic = bool(theme and theme.name == ThemeName.COSMIC.value)
+        is_cosmic = bool(theme and theme.name in ThemeName.cosmic_names())
 
         if theme_changed:
             # A theme switch invalidates every cached title-bar kind, so each
@@ -6086,6 +6447,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         self.videoPreview.scopeRegionCancelled.connect(self._clear_scope_region_mode)
         self.tabVideo.layout().insertWidget(0, self.videoPreview)
         self.videoPreview.show()
+        self._install_preview_pages()
 
         # Load window state and geometry
         self.saved_state = None
