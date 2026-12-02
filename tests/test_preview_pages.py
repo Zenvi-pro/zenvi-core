@@ -20,7 +20,7 @@ def _body(source, name):
 def test_the_preview_area_is_a_stack_with_the_preview_first_and_a_strip_that_starts_hidden():
     body = _body(MAIN, "_install_preview_pages")
     assert "self.previewStack.addWidget(contents)" in body and "dock.setWidget(host)" in body
-    assert "self.pageTabs.hide()" in body
+    assert "self.pageTabs.hide()" not in body  # the preview always has its tab header
     assert "self._install_preview_pages()" in _body(MAIN, "__init__") or "self._install_preview_pages()" in MAIN
 
 
@@ -55,7 +55,7 @@ def test_an_open_page_gets_most_of_the_height_and_the_timeline_comes_back_at_its
 
 def test_the_preview_tab_cannot_be_closed_and_the_strip_hides_when_only_it_is_left():
     assert "if index <= 0" in _body(MAIN, "_close_page_index")
-    assert "self.pageTabs.setVisible(len(self._page_widgets) > 1)" in _body(MAIN, "_select_page")
+    assert "self.pageTabs.setVisible(True)" in _body(MAIN, "_select_page")
     assert "closable=False" in _body(MAIN, "_install_preview_pages")
 
 
@@ -72,3 +72,16 @@ def test_tab_strip_is_square_editor_tabs_in_the_theme():
         assert rule in QSS
     assert "min-height: 35px" in QSS
     assert "def add_tab(self, title, closable=True)" in TABS and "closeRequested = pyqtSignal(int)" in TABS
+
+
+def test_the_other_dialogs_with_nothing_to_return_open_as_tabs_too_with_the_popup_as_fallback():
+    for method, call in (("actionAnimatedTitle_trigger", 'open_dialog_page("animated-title"'),
+                         ("actionAnimation_trigger", 'open_dialog_page("animation"'),
+                         ("actionTitle_trigger", 'open_dialog_page("title-editor"'),
+                         ("actionEditTitle_trigger", '"title-edit:%s" % file_path'),
+                         ("actionFile_Properties_trigger", 'open_dialog_page("file-properties:%s" % f.id'),
+                         ("actionExportFiles_trigger", 'open_dialog_page("export-clips"')):
+        body = _body(MAIN, method)
+        assert call in body, method
+        assert "exec_()" in body, method  # the old dialog stays as the fallback
+    assert "on_closed=lambda: self.FileUpdated.emit(file_id)" in _body(MAIN, "actionEditTitle_trigger")

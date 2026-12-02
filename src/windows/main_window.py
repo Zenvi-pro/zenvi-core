@@ -789,6 +789,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionAnimatedTitle_trigger(self):
         # show dialog
         from windows.animated_title import AnimatedTitle
+        if self.open_dialog_page("animated-title", get_app()._tr("Animated Title"), AnimatedTitle):
+            return
         win = AnimatedTitle()
         # Run the dialog event loop - blocking interaction on this window during that time
         result = win.exec_()
@@ -800,6 +802,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionAnimation_trigger(self):
         # show dialog
         from windows.animation import Animation
+        if self.open_dialog_page("animation", get_app()._tr("Animation"), Animation):
+            return
         win = Animation()
         # Run the dialog event loop - blocking interaction on this window during that time
         result = win.exec_()
@@ -811,6 +815,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionTitle_trigger(self):
         # show dialog
         from windows.title_editor import TitleEditor
+        if self.open_dialog_page("title-editor", get_app()._tr("Title"), TitleEditor):
+            return
         win = TitleEditor()
         # Run the dialog event loop - blocking interaction on this window during that time
         win.exec_()
@@ -828,6 +834,11 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
 
         # show dialog for editing title
         from windows.title_editor import TitleEditor
+        if self.open_dialog_page(
+                "title-edit:%s" % file_path, get_app()._tr("Edit Title"),
+                lambda: TitleEditor(edit_file_path=file_path),
+                on_closed=lambda: self.FileUpdated.emit(file_id)):
+            return  # the thumbnail refreshes when the tab closes
         win = TitleEditor(edit_file_path=file_path)
         # Run the dialog event loop - blocking interaction on this window during that time
         win.exec_()
@@ -1684,8 +1695,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
             self.previewStack.addWidget(contents)
             dock.setWidget(host)
             self.pageTabs.add_tab(get_app()._tr("Preview"), closable=False)
-            self.pageTabs.set_current(0)
-            self.pageTabs.hide()
+            self.pageTabs.set_current(0)  # always shown: the preview has an editor-style tab header, like Cursor's
             self._page_widgets = [contents]
             self._open_pages = {}
             self.pageTabs.currentChanged.connect(self._show_page_index)
@@ -1737,7 +1747,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         index = self._page_widgets.index(widget)
         self.pageTabs.set_current(index)
         self.previewStack.setCurrentWidget(widget)
-        self.pageTabs.setVisible(len(self._page_widgets) > 1)
+        self.pageTabs.setVisible(True)
 
     def _show_page_index(self, index):
         if 0 <= index < len(self._page_widgets):
@@ -1755,7 +1765,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         if widget in self._page_widgets:  # a dialog that did not finish: close the tab anyway
             self._close_page_index(self._page_widgets.index(widget))
 
-    def open_dialog_page(self, key, title, make_dialog):
+    def open_dialog_page(self, key, title, make_dialog, on_closed=None):
         """Show an ordinary dialog as a tab in the preview area instead of a popup. False if pages are not available
         (another theme), so the caller opens the dialog the old way."""
         theme = get_app().theme_manager.get_current_theme() if get_app().theme_manager else None
@@ -1777,7 +1787,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         host.setWidget(dialog)
         host._dialog = dialog
         dialog.finished.connect(lambda _result=0, h=host: self.close_page(h))
-        self.open_page(key, title, host)
+        self.open_page(key, title, host, on_closed=on_closed)
         dialog.show()
         return True
 
@@ -3441,6 +3451,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
 
         # show dialog
         from windows.file_properties import FileProperties
+        if self.open_dialog_page("file-properties:%s" % f.id, get_app()._tr("File Properties"), lambda: FileProperties(f)):
+            return
         win = FileProperties(f)
         # Run the dialog event loop - blocking interaction on this window during that time
         result = win.exec_()
@@ -3452,6 +3464,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionExportFiles_trigger(self):
         from windows.export_clips import clipExportWindow
         f = self.selected_files()
+        if self.open_dialog_page("export-clips", get_app()._tr("Export Clips"), lambda: clipExportWindow(export_clips_arg=f)):
+            return
         exp = clipExportWindow(export_clips_arg=f)
         try:
             exp.exec_()
