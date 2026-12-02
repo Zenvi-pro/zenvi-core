@@ -183,8 +183,13 @@ def palette(colors, high_contrast):
     if not strong or strong == surface:
         strong = mix(fg, surface, 0.14)
     if high_contrast:
+        # The bright border is for controls, as in VS Code's own high-contrast themes; the rules between panels
+        # and rows stay quiet, or every divider in the app becomes a bold line.
         border = first(colors, ["contrastBorder", "focusBorder"], surface) or mix(fg, surface, 0.6)
-        line = strong = border
+        if contrast(border, bg) < 1.8:  # a theme whose "contrast border" is the background draws no lines at all
+            border = mix(fg, bg, 0.5)
+        strong = mix(border, bg, 0.55)  # still clearly visible on controls, not a white outline on everything
+        line = mix(border, bg, 0.25)
     accent = None
     for key in ("button.background", "textLink.foreground", "progressBar.background", "activityBarBadge.background"):
         candidate = first(colors, [key], surface)

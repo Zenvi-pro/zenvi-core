@@ -3288,7 +3288,7 @@
     function renderAgentList() {
         var current = (backendSelect && backendSelect.value) || 'zenvi';
         var cur = findBackend(current);
-        if (agentLabel) agentLabel.textContent = cur ? (cur.cli ? cur.name : 'Zenvi') : '';
+        if (agentLabel) agentLabel.textContent = cur && cur.cli ? cur.name : '';  // the built-in agent is the default: the model alone, like Cursor's "Auto"
         if (!agentList) return;
         agentList.innerHTML = '';
         if (backendItems.length < 2) { agentList.style.display = 'none'; return; }
