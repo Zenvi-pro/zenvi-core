@@ -67,6 +67,8 @@ class PageTabs(QWidget):
             return
         frame, _label, _close = self._tabs.pop(index)
         self._layout.removeWidget(frame)
+        frame.hide()  # deleteLater waits for the event loop; do not leave the button on screen meanwhile
+        frame.setParent(None)
         frame.deleteLater()
         if self._current >= len(self._tabs) or self._current == index:
             self._current = -1

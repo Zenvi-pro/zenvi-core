@@ -53,6 +53,15 @@ def test_an_open_page_gets_most_of_the_height_and_the_timeline_comes_back_at_its
     assert "before[1] if before else dock.height()" in MAIN
 
 
+def test_the_profile_chooser_is_a_tab_that_applies_its_choice_and_restores_caching_when_it_finishes():
+    body = _body(MAIN, "actionProfile_trigger")
+    assert 'open_dialog_page("profile"' in body and "on_finished=profile_chosen" in body
+    assert body.index('open_dialog_page("profile"') < body.index("win.exec_()")  # the dialog is still the fallback
+    finish = body[body.index("def profile_chosen"):body.index("if self.open_dialog_page")]
+    assert "ENABLE_PLAYBACK_CACHING = True" in finish and "apply_project_profile(" in finish
+    assert "on_finished(result)" in _body(MAIN, "open_dialog_page")
+
+
 def test_the_preview_tab_cannot_be_closed_and_the_strip_hides_when_only_it_is_left():
     assert "if index <= 0" in _body(MAIN, "_close_page_index")
     assert "self.pageTabs.setVisible(True)" in _body(MAIN, "_select_page")
@@ -85,3 +94,9 @@ def test_the_other_dialogs_with_nothing_to_return_open_as_tabs_too_with_the_popu
         assert call in body, method
         assert "exec_()" in body, method  # the old dialog stays as the fallback
     assert "on_closed=lambda: self.FileUpdated.emit(file_id)" in _body(MAIN, "actionEditTitle_trigger")
+
+
+def test_a_removed_tab_button_is_hidden_at_once_not_when_qt_gets_to_deleting_it():
+    body = TABS[TABS.index("def remove_tab"):TABS.index("def set_current")]
+    assert body.index("frame.hide()") < body.index("frame.deleteLater()")
+    assert "frame.setParent(None)" in body

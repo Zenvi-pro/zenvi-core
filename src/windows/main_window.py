@@ -1765,7 +1765,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         if widget in self._page_widgets:  # a dialog that did not finish: close the tab anyway
             self._close_page_index(self._page_widgets.index(widget))
 
-    def open_dialog_page(self, key, title, make_dialog, on_closed=None):
+    def open_dialog_page(self, key, title, make_dialog, on_closed=None, on_finished=None):
         """Show an ordinary dialog as a tab in the preview area instead of a popup. False if pages are not available
         (another theme), so the caller opens the dialog the old way."""
         theme = get_app().theme_manager.get_current_theme() if get_app().theme_manager else None
@@ -1786,7 +1786,15 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         host.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
         host.setWidget(dialog)
         host._dialog = dialog
-        dialog.finished.connect(lambda _result=0, h=host: self.close_page(h))
+        def done(result=0, h=host):
+            if on_finished is not None:  # a dialog that hands a value back: read it before the tab goes
+                try:
+                    on_finished(result)
+                except Exception:
+                    log.error("A dialog page's finish step failed", exc_info=True)
+            self.close_page(h)
+
+        dialog.finished.connect(done)
         self.open_page(key, title, host, on_closed=on_closed)
         dialog.show()
         return True
@@ -2963,6 +2971,24 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
 
             # Get current project profile description
             current_project_profile_desc = get_app().project.get(['profile'])
+
+            holder = {}
+
+            def make_profile_dialog():
+                holder["win"] = Profile(current_project_profile_desc)
+                return holder["win"]
+
+            def profile_chosen(result):
+                chosen = getattr(holder.get("win"), "selected_profile", None)
+                if result == QDialog.Accepted and chosen:
+                    from classes.project_profile import record_from_openshot_profile
+                    self.apply_project_profile(record_from_openshot_profile(chosen))
+                # Enable video caching again, whichever way the tab was closed
+                openshot.Settings.Instance().ENABLE_PLAYBACK_CACHING = True
+
+            if self.open_dialog_page("profile", get_app()._tr("Choose Profile"), make_profile_dialog,
+                                     on_finished=profile_chosen):
+                return  # the choice is applied when its tab finishes
 
             win = Profile(current_project_profile_desc)
             result = win.exec_()
