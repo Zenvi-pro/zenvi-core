@@ -453,7 +453,19 @@ def get_schema(tool_name: str) -> Optional[dict]:
     return deepcopy(schema) if schema is not None else None
 
 
-def validate_args(tool_name: str, args: Optional[dict]) -> Optional[str]:
+_VALIDATOR_CACHE: Dict[tuple, Draft202012Validator] = {}
+
+
+def _get_validator(tool_name: str, schema: dict) -> Draft202012Validator:
+    key = (tool_name, id(schema))
+    validator = _VALIDATOR_CACHE.get(key)
+    if validator is None:
+        validator = Draft202012Validator(schema)
+        _VALIDATOR_CACHE[key] = validator
+    return validator
+
+
+def validate_args(tool_name: str, args: Optional[dict], *, normalized: bool = False) -> Optional[str]:
     """Return an Error: message if *args* fail the tool schema, else None.
 
     Tools without a ``TOOL_SCHEMAS`` entry are allowed through (tests and
@@ -463,9 +475,9 @@ def validate_args(tool_name: str, args: Optional[dict]) -> Optional[str]:
     schema = TOOL_SCHEMAS.get(tool_name)
     if schema is None:
         return None
-    payload = normalize_args(tool_name, args)
+    payload = dict(args or {}) if normalized else normalize_args(tool_name, args)
     try:
-        Draft202012Validator(schema).validate(payload)
+        _get_validator(tool_name, schema).validate(payload)
     except jsonschema.ValidationError as exc:
         path = ".".join(str(p) for p in exc.absolute_path) or "(root)"
         return f"Error: Invalid arguments for {tool_name}: {exc.message} (at {path})."
