@@ -14,6 +14,7 @@ pixel-compare gate in tests. Default is off.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -69,8 +70,10 @@ class BackgroundRenderManager:
         enabled_disk: bool = False,
         disk_budget_bytes: int = 2 * 1024 * 1024 * 1024,
         render_root: Optional[str] = None,
+        get_timeline_lock: Optional[Callable[[], Any]] = None,
     ):
         self._get_timeline = get_timeline
+        self._get_timeline_lock = get_timeline_lock
         self._get_project_data = get_project_data
         self._is_user_busy = is_user_busy
         self.enabled_warm = enabled_warm
@@ -148,13 +151,18 @@ class BackgroundRenderManager:
             self._wake.wait(timeout=0.25)
             self._wake.clear()
 
+    def _timeline_guard(self):
+        lock = self._get_timeline_lock() if self._get_timeline_lock else None
+        return lock if lock is not None else nullcontext()
+
     def _warm_one_chunk(self) -> None:
         timeline = self._get_timeline()
         if timeline is None:
             return
         # Do not touch HIGH_QUALITY_SCALING — preview quality only.
         try:
-            max_frame = int(timeline.GetMaxFrame() or 1)
+            with self._timeline_guard():
+                max_frame = int(timeline.GetMaxFrame() or 1)
         except Exception:
             return
         with self._lock:
@@ -172,7 +180,8 @@ class BackgroundRenderManager:
             if self._stop.is_set() or self._is_user_busy():
                 return
             try:
-                timeline.GetFrame(frame)
+                with self._timeline_guard():
+                    timeline.GetFrame(frame)
             except Exception:
                 log.debug("Cache warming skipped frame %s", frame, exc_info=True)  # never retry it forever
             with self._lock:
@@ -196,10 +205,11 @@ class BackgroundRenderManager:
         if timeline is None:
             return
         try:
-            width = int(timeline.info.width)
-            height = int(timeline.info.height)
-            fps = {"num": int(timeline.info.fps.num), "den": int(timeline.info.fps.den or 1)}
-            max_frame = int(timeline.GetMaxFrame() or 1)
+            with self._timeline_guard():
+                width = int(timeline.info.width)
+                height = int(timeline.info.height)
+                fps = {"num": int(timeline.info.fps.num), "den": int(timeline.info.fps.den or 1)}
+                max_frame = int(timeline.GetMaxFrame() or 1)
         except Exception:
             return
         with self._lock:

@@ -414,32 +414,48 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         # Process any queued events
         QCoreApplication.processEvents()
 
-        # Stop preview thread (and wait for it to end)
+        # Stop preview thread (and wait for it to end) before closing audio or destroying videoPreview
         if self.preview_thread:
             if self.preview_parent and getattr(self.preview_parent, "background", None):
                 log.info(
                     "Shutdown preview thread running=%s",
                     self.preview_parent.background.isRunning(),
                 )
-            self.preview_thread.player.CloseAudioDevice()
             self.preview_thread.kill()
-            from qt_api import isdeleted
-            if self.videoPreview and not isdeleted(self.videoPreview):
-                self.videoPreview.deleteLater()
-            self.videoPreview = None
             self.preview_parent.Stop()
             bg = getattr(self.preview_parent, "background", None)
             if bg is not None and bg.isRunning():
                 log.warning("Preview thread still running after Stop(); terminating")
                 bg.terminate()
                 bg.wait(1000)
+            try:
+                self.preview_thread.player.CloseAudioDevice()
+            except Exception:
+                log.debug("CloseAudioDevice failed during shutdown", exc_info=True)
+            from qt_api import isdeleted
+            if self.videoPreview and not isdeleted(self.videoPreview):
+                self.videoPreview.deleteLater()
+            self.videoPreview = None
+
+        # Stop any resident local Node workers and clear in-process ML/vector caches on exit
+        for _stop_fn in (
+            lambda: __import__("classes.media_index.embedder", fromlist=["close_shared"]).close_shared(),
+            lambda: __import__("classes.media_index.people_models", fromlist=["clear_sessions"]).clear_sessions(),
+            lambda: __import__("classes.media_index.library", fromlist=["clear_cache"]).clear_cache(),
+            lambda: __import__("classes.engine_bridge", fromlist=["set_client"]).set_client(None),
+        ):
+            try:
+                _stop_fn()
+            except Exception:
+                log.debug("Worker cleanup failed during shutdown", exc_info=True)
 
         # Clean-up Timeline
         if self.timeline_sync and hasattr(self.timeline_sync, 'timeline'):
             # Clear all clips & close all readers
-            self.timeline_sync.timeline.Close()
-            self.timeline_sync.timeline.Clear()
-            self.timeline_sync.timeline = None
+            with self.timeline_sync.timeline_lock:
+                self.timeline_sync.timeline.Close()
+                self.timeline_sync.timeline.Clear()
+                self.timeline_sync.timeline = None
 
     def _set_restore_project_path(self, file_path):
         """Remember which named project to reopen on the next launch.
@@ -919,8 +935,17 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         With raise_errors the failure is raised to the caller (agent tools)
         instead of being shown in a warning dialog.
         """
+        # Update history on the GUI thread BEFORE acquiring self.lock so background
+        # autosave never dispatches UpdateManager off-thread or deadlocks on self.lock.
+        app = get_app()
+        s = app.get_settings()
+        try:
+            from classes.qt_main_thread import call_on_gui
+            call_on_gui(app.updates.save_history, app.project, s.get("history-limit"))
+        except Exception:
+            log.debug("Could not sync history on GUI thread before save", exc_info=True)
+
         with self.lock:
-            app = get_app()
             _ = app._tr  # Get translation function
 
             previous_filepath = getattr(app.project, "current_filepath", None) or ""
@@ -931,10 +956,6 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
                 if not free:
                     raise RuntimeError(project_lock.in_use_message(file_path, holder)
                                        + " Or save under another name.")
-
-                # Update history in project data
-                s = app.get_settings()
-                app.updates.save_history(app.project, s.get("history-limit"))
 
                 # Save recovery file
                 self.save_recovery(file_path)
@@ -2280,39 +2301,42 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         lib_settings = openshot.Settings.Instance()
         lib_settings.ENABLE_PLAYBACK_CACHING = False
         try:
-            # Save current cache object and create a new CacheMemory object (ignore quality and scale prefs)
-            old_cache_object = self.cache_object
-            from classes.system_memory import ram_budget_bytes
-            new_cache_object = openshot.CacheMemory(
-                ram_budget_bytes(app.get_settings().get("cache-limit-mb") * 1024 * 1024))
-            self.timeline_sync.timeline.SetCache(new_cache_object)
-
-            # Set MaxSize to full project resolution and clear cache so we get a full resolution frame
-            self.timeline_sync.timeline.SetMaxSize(app.project.get("width"), app.project.get("height"))
-            # Deep clear to drop any preview-sized frames cached by clips/readers
-            self.timeline_sync.timeline.ClearAllCache(True)
-
-            # Check if file exists, if it does, get the lastModified time
-            if os.path.exists(framePath):
-                framePathTime = QFileInfo(framePath).lastModified()
-            else:
-                framePathTime = QDateTime()
-
-            # Get and Save the frame
-            # (return is void, so we cannot check for success/fail here
-            # - must use file modification timestamp)
-            openshot.Timeline.GetFrame(
-                self.timeline_sync.timeline, int(frame_number)).Save(framePath, 1.0, image_format)
-            saved = os.path.exists(framePath) and (QFileInfo(framePath).lastModified() > framePathTime)
-
-            # Reset the MaxSize to match the preview and reset the preview cache
+            from classes.system_memory import single_frame_cache_bytes
+            proj_w = app.project.get("width")
+            proj_h = app.project.get("height")
             viewport_rect = self.videoPreview.centeredViewport(self.videoPreview.width(), self.videoPreview.height())
-            self.timeline_sync.timeline.SetMaxSize(viewport_rect.width(), viewport_rect.height())
-            # Drop the full-res cache entries we created while saving the frame
-            self.timeline_sync.timeline.ClearAllCache(True)
-            self.cache_object.Clear()
-            self.timeline_sync.timeline.SetCache(old_cache_object)
-            self.cache_object = old_cache_object
+
+            with self.timeline_sync.timeline_lock:
+                # Save current cache object and create a small resolution-scaled temporary cache
+                old_cache_object = self.cache_object
+                new_cache_object = openshot.CacheMemory(single_frame_cache_bytes(proj_w, proj_h))
+                self.timeline_sync.timeline.SetCache(new_cache_object)
+
+                # Set MaxSize to full project resolution and clear cache so we get a full resolution frame
+                self.timeline_sync.timeline.SetMaxSize(proj_w, proj_h)
+                # Deep clear to drop any preview-sized frames cached by clips/readers
+                self.timeline_sync.timeline.ClearAllCache(True)
+
+                # Check if file exists, if it does, get the lastModified time
+                if os.path.exists(framePath):
+                    framePathTime = QFileInfo(framePath).lastModified()
+                else:
+                    framePathTime = QDateTime()
+
+                # Get and Save the frame
+                # (return is void, so we cannot check for success/fail here
+                # - must use file modification timestamp)
+                openshot.Timeline.GetFrame(
+                    self.timeline_sync.timeline, int(frame_number)).Save(framePath, 1.0, image_format)
+                saved = os.path.exists(framePath) and (QFileInfo(framePath).lastModified() > framePathTime)
+
+                # Reset the MaxSize to match the preview and reset the preview cache
+                self.timeline_sync.timeline.SetMaxSize(viewport_rect.width(), viewport_rect.height())
+                # Drop the full-res cache entries we created while saving the frame
+                self.timeline_sync.timeline.ClearAllCache(True)
+                self.cache_object.Clear()
+                self.timeline_sync.timeline.SetCache(old_cache_object)
+                self.cache_object = old_cache_object
         finally:
             # Restore caching flag
             lib_settings.ENABLE_PLAYBACK_CACHING = True
@@ -4756,6 +4780,7 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
 
             mgr = BackgroundRenderManager(
                 get_timeline=lambda: getattr(getattr(self, "timeline_sync", None), "timeline", None),
+                get_timeline_lock=lambda: getattr(getattr(self, "timeline_sync", None), "timeline_lock", None),
                 get_project_data=lambda: dict(get_app().project._data)
                 if get_app() and get_app().project
                 else {},
@@ -4793,9 +4818,9 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         # Clear old cache
         new_cache_object = None
         if s.get("cache-mode") == "CacheMemory":
-            # Create CacheMemory object, and set on timeline
-            from classes.system_memory import ram_budget_bytes
-            cache_limit = ram_budget_bytes(cache_limit)  # 768 MB is a tenth of an 8 GB laptop
+            # Create CacheMemory object scaled to RAM/VRAM (<=512 MiB on <=16 GB unified RAM)
+            from classes.system_memory import preview_cache_cap_bytes
+            cache_limit = preview_cache_cap_bytes(cache_limit)
             log.info("Creating CacheMemory object with %s byte limit" % cache_limit)
             new_cache_object = openshot.CacheMemory(cache_limit)
             self.timeline_sync.timeline.SetCache(new_cache_object)
