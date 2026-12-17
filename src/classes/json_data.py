@@ -49,6 +49,15 @@ except AttributeError:
     _REGEX_TYPE = type(re.compile(""))
 
 
+_IMMUTABLE_SCALARS = (type(None), bool, int, float, str)
+
+
+def _clone_value(value):
+    if type(value) in _IMMUTABLE_SCALARS:
+        return value
+    return copy.deepcopy(value)
+
+
 class JsonDataStore:
     """ This class which allows getting/setting of key/value settings, and loading and saving to json files.
     Internal storage of a dictionary. Uses json module to serialize and deserialize from json to dictionary.
@@ -85,24 +94,29 @@ class JsonDataStore:
                 setattr(result, key, copy.deepcopy(value, memo))
         return result
 
+    def _settings_index(self):
+        data = self._data
+        cache_key = (id(data), len(data))
+        if getattr(self, "_list_index_key", None) != cache_key:
+            self._list_index = {
+                item["setting"].lower(): item
+                for item in data
+                if isinstance(item, dict) and "setting" in item and "value" in item
+            }
+            self._list_index_key = cache_key
+        return self._list_index
+
     def get(self, key):
         """ Get copied value of a given key in data store """
         key = key.lower()
 
         # Determine if the root element is a dictionary or list (i.e. project data or settings data)
         if type(self._data) == list:
-            # Settings data, search for matching "setting" attribute (i.e. list)
-            # Load user setting's values (for easy merging)
-            user_values = {}
-            for item in self._data:
-                if "setting" in item and "value" in item:
-                    user_values[item["setting"].lower()] = item["value"]
-
-            # Settings data
-            return json.loads(json.dumps(user_values.get(key, None)))
+            item = self._settings_index().get(key)
+            return _clone_value(item["value"] if item is not None else None)
         else:
             # Project data (i.e dictionary)
-            return json.loads(json.dumps(self._data.get(key, None)))
+            return _clone_value(self._data.get(key, None))
 
     def set(self, key, value):
         """ Store value in key """
@@ -110,16 +124,7 @@ class JsonDataStore:
 
         # Determine if the root element is a dictionary or list (i.e. project data or settings data)
         if type(self._data) == list:
-            # Settings data, search for matching "setting" attribute (i.e. list)
-            # Load user setting's values (for easy merging)
-            user_values = {}
-            for item in self._data:
-                if "setting" in item and "value" in item:
-                    user_values[item["setting"].lower()] = item
-
-            # Settings data
-            user_values[key]["value"] = value
-
+            self._settings_index()[key]["value"] = value
         else:
             # Project data (i.e dictionary)
             self._data[key] = value

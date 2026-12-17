@@ -46,13 +46,16 @@ import json
 import logging
 from pathlib import Path
 
-# On a packaged build, Contents/MacOS/lib/classes is a symlink into the signed
-# Resources/classes directory. Importing modules there would normally write
-# __pycache__/*.pyc into that directory on first run, adding files the code
-# signature never sealed and breaking Gatekeeper verification ("Zenvi is
-# damaged and can't be opened") on every subsequent launch. Disabling
-# bytecode caching for the whole process avoids that; harmless for dev runs.
-sys.dont_write_bytecode = True
+def _should_disable_bytecode(platform_name: str, frozen: bool) -> bool:
+    """Only frozen macOS bundles need bytecode disabled (signed symlinked Resources)."""
+    return platform_name == "darwin" and bool(frozen)
+
+
+# On a packaged macOS build, Contents/MacOS/lib/classes is a symlink into the
+# signed Resources/classes directory; writing __pycache__/*.pyc there would break
+# Gatekeeper verification. Keep .pyc caching enabled everywhere else for fast startup.
+if _should_disable_bytecode(sys.platform, getattr(sys, "frozen", False)):
+    sys.dont_write_bytecode = True
 
 
 def _prepend_dll_search_path_for_libopenshot():
