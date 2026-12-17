@@ -344,6 +344,14 @@ def run_worker(command: str, args: dict, progress: Optional[Callable[[float, str
     python = _env_python()
     if not os.path.isfile(python):
         raise DubbingRuntimeError("the dubbing runtime is not installed; install it first")
+    from classes.local_model_coordinator import heavy_model_lease
+    with heavy_model_lease(f"dubbing_{command}"):
+        return _run_worker_unlocked(python, command, args, progress=progress, cancel=cancel, timeout=timeout)
+
+
+def _run_worker_unlocked(python: str, command: str, args: dict,
+                         progress: Optional[Callable[[float, str], None]] = None,
+                         cancel: Optional[threading.Event] = None, timeout: float = 7200) -> dict:
     fd, args_file = tempfile.mkstemp(prefix="dubbing-%s-" % command, suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
