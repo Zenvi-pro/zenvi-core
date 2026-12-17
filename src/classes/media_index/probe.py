@@ -9,9 +9,12 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import os
 import re
 import subprocess
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
@@ -212,8 +215,32 @@ def parse_probe(data: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+_PROBE_CACHE_MAX = 512
+_probe_cache_lock = threading.Lock()
+_probe_cache: Dict[tuple, Dict[str, Any]] = {}
+
+
+def clear_probe_cache() -> None:
+    with _probe_cache_lock:
+        _probe_cache.clear()
+
+
+def _probe_cache_key(path: str):
+    try:
+        st = os.stat(path)
+        return (os.path.abspath(path), int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return None
+
+
 def probe_media(path: str) -> Dict[str, Any]:
-    """ffprobe *path*; returns ``{"ok": False, "error": ...}`` instead of raising."""
+    """ffprobe *path* (memoized by path/mtime/size); returns ``{"ok": False, "error": ...}`` instead of raising."""
+    cache_key = _probe_cache_key(path)
+    if cache_key is not None:
+        with _probe_cache_lock:
+            hit = _probe_cache.get(cache_key)
+            if hit is not None:
+                return copy.deepcopy(hit)
     try:
         proc = run_ffmpeg(
             ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
@@ -232,6 +259,11 @@ def probe_media(path: str) -> Dict[str, Any]:
     parsed = parse_probe(data)
     if not parsed["ok"]:
         parsed["error"] = "no audio or video stream"
+    elif cache_key is not None:
+        with _probe_cache_lock:
+            if len(_probe_cache) >= _PROBE_CACHE_MAX:
+                _probe_cache.pop(next(iter(_probe_cache)), None)
+            _probe_cache[cache_key] = copy.deepcopy(parsed)
     return parsed
 
 

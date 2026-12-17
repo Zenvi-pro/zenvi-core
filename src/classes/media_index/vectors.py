@@ -93,11 +93,19 @@ def is_current(shelf: Shelf, sha: str, model: str) -> bool:
 
 
 # ============================ cutting the inputs (ffmpeg) ============================
-def extract_keyframes(path: str, plan: List[Dict[str, Any]], size, tmp: str) -> List[Optional[str]]:
+def extract_keyframes(
+    path: str,
+    plan: List[Dict[str, Any]],
+    size,
+    tmp: str,
+    should_cancel: Optional[Callable[[], bool]] = None,
+) -> List[Optional[str]]:
     """One JPEG per planned time at exactly *size* (the model reads it as is); None where a frame could not be read."""
     w, h = size
 
     def one(i_row):
+        if should_cancel is not None and should_cancel():
+            return None
         i, row = i_row
         out = os.path.join(tmp, f"{i}.jpg")
         cmd = ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, row['t']):.3f}", "-i", path,
@@ -108,6 +116,8 @@ def extract_keyframes(path: str, plan: List[Dict[str, Any]], size, tmp: str) -> 
             return None
         return out if proc.returncode == 0 and os.path.isfile(out) and os.path.getsize(out) > 0 else None
 
+    if should_cancel is not None and should_cancel():
+        return [None] * len(plan)
     with ThreadPoolExecutor(max_workers=4) as pool:
         return list(pool.map(one, enumerate(plan)))
 
@@ -119,6 +129,7 @@ def audio_windows(path: str) -> Iterator[E.Window]:
            "-ar", str(E.AUDIO_RATE), "-f", "f32le", "-"]
     step = int(AUDIO_WINDOW * E.AUDIO_RATE)
     proc = popen_ffmpeg(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    completed = False
     try:
         at = 0
         while True:
@@ -129,10 +140,16 @@ def audio_windows(path: str) -> Iterator[E.Window]:
             if len(w) >= AUDIO_MIN * E.AUDIO_RATE and float(np.max(np.abs(w))) > SILENCE_PEAK:
                 yield at / E.AUDIO_RATE, (at + len(w)) / E.AUDIO_RATE, w
             at += len(w)
+        completed = True
     finally:
         proc.stdout.close()
+        if not completed and proc.poll() is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
         code = proc.wait()
-    if code != 0:
+    if completed and code != 0:
         raise E.EmbedError("the sound could not be read to the end")
 
 
@@ -183,7 +200,13 @@ def compute_vectors(path: str, probe: Dict[str, Any], sha: str, shelf: Shelf, em
         every = math.inf if getattr(embedder, "device", "") == "cpu" else S.KEYFRAME_EVERY_SECONDS
         plan = keyframe_plan(shots, every=every)
         with tempfile.TemporaryDirectory(prefix="zenvi_kf_") as tmp:
-            files = extract_keyframes(path, plan, E.keyframe_size(video.get("width") or 0, video.get("height") or 0), tmp)
+            files = extract_keyframes(
+                path,
+                plan,
+                E.keyframe_size(video.get("width") or 0, video.get("height") or 0),
+                tmp,
+                should_cancel=should_cancel,
+            )
             good = [(row, f) for row, f in zip(plan, files) if f]
             for lo in range(0, len(good), 30):
                 check()

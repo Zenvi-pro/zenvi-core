@@ -152,19 +152,45 @@ def _schedule_waveform_retry(file_id, clip_id, tid, reason=""):
     return True
 
 
+_waveform_executor = None
+_waveform_lock = threading.Lock()
+_inflight_files = set()
+
+
+def _waveform_pool():
+    global _waveform_executor
+    with _waveform_lock:
+        if _waveform_executor is None:
+            from concurrent.futures import ThreadPoolExecutor
+            import os
+            workers = max(2, min(4, (os.cpu_count() or 4) // 2))
+            _waveform_executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="zenvi-waveform")
+        return _waveform_executor
+
+
 def get_audio_data(files: dict, transaction_id=None):
-    """Get a Clip object form libopenshot, and grab audio data
-        For for the given files and clips, start threads to gather audio data.
+    """Get a Clip object from libopenshot, and grab audio data using a bounded worker pool.
 
         arg1: a dict of clip_ids grouped by their file_id
     """
-
+    pool = _waveform_pool()
     for file_id in files:
-        clip_list = files[file_id]
+        clip_list = list(files[file_id])
+        key = (str(file_id), tuple(str(c) for c in clip_list))
+        with _waveform_lock:
+            if key in _inflight_files:
+                continue
+            _inflight_files.add(key)
 
-        log.info("Clip loaded, start thread")
-        t = threading.Thread(target=get_waveform_thread, args=[file_id, clip_list, transaction_id], daemon=True)
-        t.start()
+        def _run(fid=file_id, clips=clip_list, tid=transaction_id, dedupe_key=key):
+            try:
+                get_waveform_thread(fid, clips, tid)
+            finally:
+                with _waveform_lock:
+                    _inflight_files.discard(dedupe_key)
+
+        log.info("Clip loaded, queueing waveform extraction")
+        pool.submit(_run)
 
 
 def get_waveform_thread(file_id, clip_list, transaction_id):

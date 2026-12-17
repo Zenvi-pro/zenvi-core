@@ -41,7 +41,6 @@ from classes.query import File
 from classes.logger import log
 from classes.app import get_app
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from socketserver import ThreadingMixIn
 
 # Regex for parsing URLs: (examples)
 #  http://127.0.0.1:33723/thumbnails/9ATJTBQ71V/1/path/no-cache/
@@ -445,9 +444,37 @@ def GenerateThumbnail(file_path, thumb_path, thumbnail_frame, width, height, mas
     log.warning("Failed to generate thumbnail for missing file: %s", file_path)
 
 
-class httpThumbnailServer(ThreadingMixIn, HTTPServer):
-    """ This class allows to handle requests in separated threads.
-        No further content needed, don't touch this. """
+class httpThumbnailServer(HTTPServer):
+    """HTTP thumbnail server backed by a bounded thread pool (prevents unbounded decoder storms)."""
+
+    allow_reuse_address = True
+    _max_workers = max(2, min(6, (os.cpu_count() or 4) // 2))
+
+    def __init__(self, server_address, RequestHandlerClass, bind_and_activate=True):
+        from concurrent.futures import ThreadPoolExecutor
+        self._pool = ThreadPoolExecutor(
+            max_workers=self._max_workers,
+            thread_name_prefix="zenvi-thumb-http",
+        )
+        super().__init__(server_address, RequestHandlerClass, bind_and_activate=bind_and_activate)
+
+    def process_request(self, request, client_address):
+        self._pool.submit(self._process_request_thread, request, client_address)
+
+    def _process_request_thread(self, request, client_address):
+        try:
+            self.finish_request(request, client_address)
+        except Exception:
+            self.handle_error(request, client_address)
+        finally:
+            self.shutdown_request(request)
+
+    def server_close(self):
+        try:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+        except TypeError:
+            self._pool.shutdown(wait=False)
+        super().server_close()
 
 
 class httpThumbnailException(Exception):
