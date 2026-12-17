@@ -33,7 +33,28 @@ class ThemeName(Enum):
     """Friendly UI theme names used in settings"""
     RETRO = "Retro"
     HUMANITY_DARK = "Humanity: Dark"
+    # The Cosmic layout in every colour palette (themes/cosmic/tokens.py PALETTES has the same names)
     COSMIC = "Cosmic Dusk"
+    COSMIC_BLACK = "Cosmic Black"
+    COSMIC_MIDNIGHT = "Cosmic Midnight"
+    COSMIC_HIGH_CONTRAST = "Cosmic High Contrast"
+    COSMIC_DUSK_V2 = "Cosmic Dusk v2"
+    DARK_MODERN = "Dark Modern"
+    DARK_PLUS = "Dark+"
+    DARK_HIGH_CONTRAST = "Dark High Contrast"
+    ABYSS = "Abyss"
+    KIMBIE_DARK = "Kimbie Dark"
+    MONOKAI = "Monokai"
+    MONOKAI_DIMMED = "Monokai Dimmed"
+    RED = "Red"
+    SOLARIZED_DARK = "Solarized Dark"
+    TOMORROW_NIGHT_BLUE = "Tomorrow Night Blue"
+
+    @staticmethod
+    def cosmic_names():
+        """Every colour variant of the Cosmic theme (they share one theme class and layout)."""
+        return tuple(theme.value for theme in ThemeName
+                     if theme not in (ThemeName.RETRO, ThemeName.HUMANITY_DARK))
 
     @staticmethod
     def get_sorted_theme_names():
@@ -42,11 +63,17 @@ class ThemeName(Enum):
 
     @staticmethod
     def find_by_name(name):
-        """Return a theme ENUM which matches a name"""
+        """Return a theme ENUM which matches a name.
+
+        A name an earlier build saved is mapped to its replacement. An unknown name falls back to the default
+        theme (Cosmic Dusk), not to an older one: a stale setting must not change how the app looks.
+        """
+        from themes.cosmic.tokens import LEGACY_PALETTE_NAMES
+        name = LEGACY_PALETTE_NAMES.get(name, name)
         for theme in ThemeName:
             if theme.value == name:
                 return theme
-        return ThemeName.HUMANITY_DARK
+        return ThemeName.COSMIC
 
 
 class ThemeManager:
@@ -76,9 +103,9 @@ class ThemeManager:
         elif theme_enum == ThemeName.RETRO:
             from themes.humanity.theme import Retro
             self.current_theme = Retro(self.app)
-        elif theme_enum == ThemeName.COSMIC:
+        elif theme_enum.value in ThemeName.cosmic_names():
             from themes.cosmic.theme import CosmicTheme
-            self.current_theme = CosmicTheme(self.app)
+            self.current_theme = CosmicTheme(self.app, palette=theme_enum.value)
 
         # Set name on theme instance
         self.current_theme.name = theme_enum.value

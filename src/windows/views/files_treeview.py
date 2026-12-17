@@ -374,7 +374,7 @@ class FilesTreeView(QTreeView):
         self.setDropIndicatorShown(True)
 
         # Setup header columns and layout
-        self.setIconSize(info.TREE_ICON_SIZE)
+        self.setIconSize(QSize(44, 26))  # compact explorer-style rows; info.TREE_ICON_SIZE (75x49) is shared
         self.setIndentation(0)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 

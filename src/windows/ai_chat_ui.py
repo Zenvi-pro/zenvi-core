@@ -27,7 +27,7 @@ from classes.api_client import get_backend_client
 from classes.tool_handlers import humanize_tool_name
 from windows.agent_runners import CLI_RUNNERS
 from windows.embedded_web import web_embed_backend
-from themes.cosmic.tokens import TOKENS
+from themes.cosmic.tokens import TOKENS, dpi_scale
 
 # Zenvi's own credit refusals (backend credit_gate, credits_client), not a provider's balance.
 OUT_OF_CREDITS_RE = re.compile(r"out of credits|insufficient credits", re.I)
@@ -86,23 +86,44 @@ CHAT_THEME_COLORS = {
         "chat-code-bg": "#e8e8e8",
         "accent-soft": "rgba(33, 125, 212, 0.14)",
     },
-    "Cosmic Dusk": {
-        "chat-bg": TOKENS["surface"],
-        "chat-surface": TOKENS["raised"],
-        "chat-text": TOKENS["text"],
-        "chat-muted": TOKENS["text_muted"],
-        "chat-placeholder": TOKENS["text_faint"],
-        "chat-border": TOKENS["line"],
-        "chat-border-strong": TOKENS["line_strong"],
-        "chat-input-bg": TOKENS["sunken"],
-        "chat-button-bg": TOKENS["hover"],
-        "chat-accent": TOKENS["accent"],
-        "chat-primary": TOKENS["primary"],
-        "chat-primary-text": TOKENS["primary_text"],
-        "chat-code-bg": TOKENS["raised"],
-        "accent-soft": TOKENS["accent_soft"],
-    },
 }
+
+
+def _chat_font_px():
+    """The chat body size from Preferences (Chat Text Size), kept within a readable range."""
+    try:
+        from classes.app import get_app
+        value = int(get_app().get_settings().get("chat-font-size"))
+    except Exception:
+        value = 14
+    return "%dpx" % min(18, max(12, value))
+
+
+def _cosmic_chat_colors(t):
+    """Chat colours for one Cosmic palette (t is a full token set)."""
+    return {
+        "chat-bg": t["surface"],
+        "chat-tabbar": t["bg"],
+        "chat-surface": t["raised"],
+        "chat-text": t["text"],
+        "chat-muted": t["text_muted"],
+        "chat-placeholder": t["text_faint"],
+        "chat-border": t["hairline"],
+        "chat-border-strong": t["line_strong"],
+        "chat-input-bg": t["field"],
+        "chat-button-bg": t["hover"],
+        "chat-accent": t["accent"],
+        "chat-primary": t["primary"],
+        "chat-primary-text": t["primary_text"],
+        "chat-code-bg": t["raised"],
+        "accent-soft": t["accent_soft"],
+    }
+
+
+from themes.cosmic.tokens import PALETTES, palette_tokens  # noqa: E402
+
+for _palette_name in PALETTES:
+    CHAT_THEME_COLORS[_palette_name] = _cosmic_chat_colors(palette_tokens(_palette_name))
 
 
 _LANGCHAIN_BLOCKS_RE = re.compile(
@@ -206,12 +227,13 @@ def _markdown_to_html(text: str) -> str:
     text = _unwrap_langchain_content(text)
     try:
         import markdown
+        from classes.markdown_lists import ensure_blank_line_before_lists
         # Not "extra": its attr_list and md_in_html put arbitrary attributes (onerror=...) on real tags.
         md = markdown.Markdown(extensions=["abbr", "def_list", "fenced_code", "footnotes", "tables"])
         # Raw HTML in a reply is shown as text: script in this page could press the Pay bridge (#272).
         md.preprocessors.deregister("html_block")
         md.inlinePatterns.deregister("html")
-        body = _UNSAFE_HREF_RE.sub('href="#"', md.convert(text))
+        body = _UNSAFE_HREF_RE.sub('href="#"', md.convert(ensure_blank_line_before_lists(text)))
     except Exception as exc:
         log.warning("_markdown_to_html: markdown render failed: %s", exc)
         body = html.escape(text).replace("\n", "<br/>")
@@ -999,6 +1021,17 @@ class ChatBridge(QObject):
     def closeSession(self, session_id: str):
         if self.window:
             self.window._close_session(session_id)
+
+    @guarded_slot()
+    def floatPanel(self):
+        """The chat has no title bar of its own in the Cosmic theme; its menu floats or docks it."""
+        if self.window:
+            self.window.setFloating(not self.window.isFloating())
+
+    @guarded_slot()
+    def hidePanel(self):
+        if self.window:
+            self.window.hide()
 
     @guarded_slot()
     def getClosedSessions(self):
@@ -3216,6 +3249,7 @@ class AIChatWindow(QDockWidget):
         self._chat_view.filesDropped.connect(self._on_chat_files_dropped)
         self._chat_view.fileIdsDropped.connect(self._on_chat_file_ids_dropped)
         self.setWidget(self._chat_view)
+        self._watch_focus_loss()
 
         self._chat_channel = QWebChannel(self._chat_view.page())
         self._chat_channel.registerObject("zenviChatBridge", self._chat_bridge)
@@ -3266,6 +3300,8 @@ class AIChatWindow(QDockWidget):
             from qt_api import QWebView
             self._chat_view = QWebView(self)
         self._chat_view.setObjectName("AIChatWindowContents")
+        # The page is laid out in CSS pixels, like Cursor's; on a 125% screen that is 1.25x, not 1x
+        self._chat_view.setZoomFactor(dpi_scale())
         pal = self._chat_view.palette()
         pal.setColor(self._chat_view.backgroundRole(), QColor(TOKENS["surface"]))
         self._chat_view.setAutoFillBackground(True)
@@ -3278,6 +3314,7 @@ class AIChatWindow(QDockWidget):
 
         attach_webkit_window_object(self._chat_view, "zenviChatBridge", self._chat_bridge)
         self.setWidget(self._chat_view)
+        self._watch_focus_loss()
         self._chat_view.setHtml(html, base_url)
 
         inject_js = (
@@ -3300,6 +3337,29 @@ class AIChatWindow(QDockWidget):
                 self._inject_web_ready()
 
         self._chat_view.loadFinished.connect(on_load_finished)
+
+    def _watch_focus_loss(self):
+        """Close the composer's menus when focus moves to another Qt widget.
+
+        A click on the preview, a dock or a dialog never reaches the page, and the page's own blur event does
+        not fire for Qt focus changes, so a menu left open stayed on top of everything.
+        """
+        from qt_api import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.focusChanged.connect(self._on_app_focus_changed)
+
+    def _on_app_focus_changed(self, old, new):
+        view = getattr(self, "_chat_view", None)
+        if view is None or old is None:
+            return
+
+        def inside(widget):
+            return widget is not None and (widget is view or view.isAncestorOf(widget))
+
+        if inside(old) and not inside(new):
+            self._run_js("if (window.closeComposerMenus) closeComposerMenus();")
 
     def _run_js(self, code, callback=None):
         """Run JavaScript in the embedded WebEngine or WebKit chat page.
@@ -3342,12 +3402,11 @@ class AIChatWindow(QDockWidget):
         else:
             page.runJavaScript(code)
 
-    def _inject_web_ready(self):
-        """Push theme colors, models, preamble and welcome message to the CEP UI."""
-        if getattr(self, "_chat_web_initial_sync_done", False):
-            return
-        # Credits first: last known balance (or placeholder), never behind /models.
-        self._paint_cached_credits()
+    def refresh_theme_colors(self):
+        """Push the current theme's colours and chat text size to the chat page.
+
+        Runs on first load, when the theme changes and when Preferences closes.
+        """
         try:
             from classes.app import get_app
             app = get_app()
@@ -3356,10 +3415,19 @@ class AIChatWindow(QDockWidget):
             colors = CHAT_THEME_COLORS.get(name)
             if colors is None:
                 colors = CHAT_THEME_COLORS["Bloomberg Light"] if "Light" in name or "Retro" in name else CHAT_THEME_COLORS["Humanity: Dark"]
+            colors = dict(colors, **{"font-chat": _chat_font_px()})
             self._run_js("setThemeColors(%s);" % json.dumps(json.dumps(colors)))
         except Exception:
             colors = CHAT_THEME_COLORS["Bloomberg Light"]
             self._run_js("setThemeColors(%s);" % json.dumps(json.dumps(colors)))
+
+    def _inject_web_ready(self):
+        """Push theme colors, models, preamble and welcome message to the CEP UI."""
+        if getattr(self, "_chat_web_initial_sync_done", False):
+            return
+        # Credits first: last known balance (or placeholder), never behind /models.
+        self._paint_cached_credits()
+        self.refresh_theme_colors()
 
         self._push_models_for_backend()
 
@@ -3494,6 +3562,11 @@ class AIChatWindow(QDockWidget):
             "if(window.updateCreditsBalance) updateCreditsBalance(%s);"
             % json.dumps(balance)
         )
+        from classes.app import get_app
+        window = get_app().window
+        show = getattr(window, "set_status_credits", None)
+        if show is not None:
+            show(balance)
 
     def _zenvi_models(self):
         """Model-picker entries served by the Zenvi backend.

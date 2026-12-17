@@ -654,7 +654,7 @@ class ColorWheelControl(QWidget):
 
         outline_color = QColor(TOKENS["line_strong"])
         painter.setPen(QPen(outline_color, 1.0))
-        painter.setBrush(QBrush(QColor(TOKENS["bg"])))
+        painter.setBrush(QBrush(QColor(TOKENS["stage"])))
         painter.drawEllipse(center, inner_radius - 1.0, inner_radius - 1.0)
 
         painter.setPen(QPen(outline_color, 1.0, Qt.DashLine))
@@ -1190,11 +1190,11 @@ class WheelsPreviewWidget(QWidget):
             center = QPointF(center_x, 28.0)
             radius = 19.0
             painter.setPen(QPen(QColor(TOKENS["line_strong"]), 1))
-            painter.setBrush(QBrush(QColor(TOKENS["bg"])))
+            painter.setBrush(QBrush(QColor(TOKENS["stage"])))
             painter.drawEllipse(center, radius, radius)
             tint = display_wheel_color(wheel)
             if is_neutral_wheel(wheel):
-                tint = QColor(TOKENS["bg"])
+                tint = QColor(TOKENS["stage"])
             else:
                 tint.setAlpha(26)
             painter.setBrush(QBrush(tint))

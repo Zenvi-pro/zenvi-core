@@ -120,6 +120,9 @@ const tabAddBtn = makeEl('button');
 tabAddBtn.setAttribute('id', 'chat-tab-add');
 tabBarEl.appendChild(tabAddBtn);
 
+const tabsEl = makeEl('div'); // the scrolling strip the tabs go in (the + and the menu are outside it)
+tabBarEl.appendChild(tabsEl);
+const TAB_ICON = '';
 const currentTabs = [];
 const unreadSessions = {};
 let activeSessionId = '';
@@ -137,11 +140,11 @@ const bridge = {
 const getBridge = function (cb) { cb(bridge); };
 
 const renderTabs = new Function(
-    'document', 'tabBarEl', 'tabAddBtn', 'currentTabs', 'unreadSessions',
+    'document', 'tabBarEl', 'tabsEl', 'TAB_ICON', 'tabAddBtn', 'currentTabs', 'unreadSessions',
     'activeSessionId', 'backendSelect', 'escapeHtml', 'updateCliEmptyState',
     'applyBackendChrome', 'getBridge',
     renderTabsSrc + '\nreturn renderTabs;'
-)(document, tabBarEl, tabAddBtn, currentTabs, unreadSessions, activeSessionId,
+)(document, tabBarEl, tabsEl, TAB_ICON, tabAddBtn, currentTabs, unreadSessions, activeSessionId,
   backendSelect, escapeHtml, updateCliEmptyState, applyBackendChrome, getBridge);
 
 // ---- assertions --------------------------------------------------------
@@ -156,12 +159,10 @@ try {
     renderTabs();
     renderTabs(); // second pass must clear the first pass's buttons, not stack
 
-    const tabs = tabBarEl._kids.filter(function (k) { return k.classList.contains('chat-tab'); });
+    const tabs = tabsEl._kids.filter(function (k) { return k.classList.contains('chat-tab'); });
     check(tabs.length === 2, 'expected 2 rendered .chat-tab buttons, got ' + tabs.length);
-    check(
-        tabBarEl._kids.indexOf(tabs[0]) < tabBarEl._kids.indexOf(tabAddBtn),
-        'tabs must be inserted before the + (chat-tab-add) button'
-    );
+    check(tabBarEl._kids.indexOf(tabAddBtn) >= 0 && tabsEl._kids.indexOf(tabAddBtn) < 0,
+        'the + (chat-tab-add) button stays outside the scrolling tab strip');
     check(tabs[0].getAttribute('data-session-id') === 's1', 'first tab data-session-id');
     check(tabs[1].getAttribute('data-session-id') === 's2', 'second tab data-session-id');
     check(tabs[1].classList.contains('active'), 'active tab gets .active class');

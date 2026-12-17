@@ -180,6 +180,9 @@ class DockingMixin:
         if dock_widget.objectName() == "dockTimeline":
             # Hide title bar for timeline widget (ALL themes)
             return "hidden"
+        if is_cosmic and dock_widget.objectName() == "AIChatWindow":
+            # The chat's own tab strip is its header, as in Cursor; Float and Close are in its menu.
+            return "hidden"
         if is_cosmic:
             # Keep mandatory float/close actions visible for docked widgets
             return "cosmic"

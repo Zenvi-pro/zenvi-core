@@ -386,7 +386,7 @@ class WaveformWidget(QWidget):
         painter.setRenderHint(QPainter.Antialiasing, False)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         w, h = self.width(), self.height()
-        painter.fillRect(0, 0, w, h, QColor(TOKENS["bg"]))
+        painter.fillRect(0, 0, w, h, QColor(TOKENS["stage"]))
 
         if not self._data or not self._data.get("present"):
             painter.setPen(QColor(TOKENS["text_faint"]))
@@ -495,7 +495,7 @@ class HistogramWidget(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, False)
         w, h = self.width(), self.height()
-        painter.fillRect(0, 0, w, h, QColor(TOKENS["bg"]))
+        painter.fillRect(0, 0, w, h, QColor(TOKENS["stage"]))
 
         if not self._data or not self._data.get("present"):
             painter.setPen(QColor(TOKENS["text_faint"]))
@@ -776,7 +776,7 @@ class VectorscopeWidget(QWidget):
             painter.setRenderHint(QPainter.Antialiasing, True)
             painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
             w, h = self.width(), self.height()
-            painter.fillRect(0, 0, w, h, QColor(TOKENS["bg"]))
+            painter.fillRect(0, 0, w, h, QColor(TOKENS["stage"]))
 
             if not self._data or not self._data.get("present"):
                 painter.setPen(QColor(TOKENS["text_faint"]))
@@ -819,7 +819,7 @@ class AudioMeterWidget(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, False)
         w, h = self.width(), self.height()
-        painter.fillRect(0, 0, w, h, QColor(TOKENS["bg"]))
+        painter.fillRect(0, 0, w, h, QColor(TOKENS["stage"]))
 
         if not self._data or not self._data.get("present"):
             painter.setPen(QColor(TOKENS["text_faint"]))

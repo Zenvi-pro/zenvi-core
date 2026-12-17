@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from qt_api import Qt, QThread, pyqtSignal, pyqtSlot
 from qt_api import QFont
+from themes.cosmic.tokens import resolve
 from qt_api import (
     QComboBox,
     QDialog,
@@ -96,7 +97,7 @@ class AgentTraceDialog(QDialog):
             "Failed tools stay visible here even if chat collapses them."
         )
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #888; font-size: 11px;")
+        hint.setStyleSheet(resolve("color: {text_faint}; font-size: 11px;"))
         root.addWidget(hint)
 
         self.refresh()

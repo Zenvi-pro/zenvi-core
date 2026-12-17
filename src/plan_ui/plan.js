@@ -55,6 +55,17 @@
         );
     }
 
+    // The model writes the summary with **bold** labels and no line breaks. Escape everything first, then turn the
+    // bold markers into <strong> and start each "**Label:**" on its own line.
+    function renderSummary(text) {
+        var s = String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        s = s.replace(/\s*\*\*([^*\n]+?)\*\*/g, function (m, t) {
+            return (/:\s*$/.test(t) ? '<br>' : ' ') + '<strong>' + t + '</strong>';
+        });
+        s = s.replace(/\n/g, '<br>');
+        return s.replace(/^(?:<br>)+/, '');
+    }
+
     function renderPlan(plan) {
         var emptyEl = document.getElementById('plan-empty');
         var contentEl = document.getElementById('plan-content');
@@ -84,7 +95,7 @@
         }
         if (summaryEl) {
             if (plan.summary) {
-                summaryEl.textContent = plan.summary;
+                summaryEl.innerHTML = renderSummary(plan.summary);
                 summaryEl.hidden = false;
             } else {
                 summaryEl.textContent = '';
