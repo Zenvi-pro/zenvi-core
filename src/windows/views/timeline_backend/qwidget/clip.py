@@ -992,33 +992,37 @@ class ClipInteractionMixin:
             # Persist clips before transitions so any transition logic that
             # inspects neighboring clips sees the final clip positions.
             commit_items.sort(key=lambda entry: 1 if entry["type"] == "transition" else 0)
+            from contextlib import nullcontext
+            from classes import update_batch
+            batch_ctx = update_batch.batch() if total > 1 else nullcontext()
             try:
-                for idx, entry in enumerate(commit_items):
-                    itm = entry["item"]
-                    ignore_refresh = idx < total - 1
-                    if entry["type"] == "transition":
-                        transition_data = entry["data"]
-                        if total == 1 and self._transition_uses_static_mask(transition_data):
-                            transition_data["_auto_direction"] = True
-                        self.update_transition_data(
-                            transition_data,
-                            only_basic_props=True,
-                            ignore_refresh=ignore_refresh,
-                            transaction_id=transaction_id,
-                        )
-                        itm.data = transition_data
-                    else:
-                        clip_data = entry["data"]
-                        if total == 1:
-                            clip_data["_auto_transition"] = True
-                        self.update_clip_data(
-                            clip_data,
-                            only_basic_props=True,
-                            ignore_reader=True,
-                            ignore_refresh=ignore_refresh,
-                            transaction_id=transaction_id,
-                        )
-                        itm.data = clip_data
+                with batch_ctx:
+                    for idx, entry in enumerate(commit_items):
+                        itm = entry["item"]
+                        ignore_refresh = idx < total - 1
+                        if entry["type"] == "transition":
+                            transition_data = entry["data"]
+                            if total == 1 and self._transition_uses_static_mask(transition_data):
+                                transition_data["_auto_direction"] = True
+                            self.update_transition_data(
+                                transition_data,
+                                only_basic_props=True,
+                                ignore_refresh=ignore_refresh,
+                                transaction_id=transaction_id,
+                            )
+                            itm.data = transition_data
+                        else:
+                            clip_data = entry["data"]
+                            if total == 1:
+                                clip_data["_auto_transition"] = True
+                            self.update_clip_data(
+                                clip_data,
+                                only_basic_props=True,
+                                ignore_reader=True,
+                                ignore_refresh=ignore_refresh,
+                                transaction_id=transaction_id,
+                            )
+                            itm.data = clip_data
             finally:
                 self._drag_commit_in_progress = False
         elif items and not moved:

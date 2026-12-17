@@ -1067,9 +1067,24 @@ class TimelineWidgetBase(QWidget):
         fps_info = get_app().project.get("fps")
         self.fps_float = float(fps_info.get("num", 24)) / float(fps_info.get("den", 1) or 1)
 
-        # Invalidate caches and geometry (keep loaded thumbnails; only renders are stale,
-        # including during a trim commit)
-        self.clip_painter.clear_render_cache()
+        # Invalidate only the edited clip when action targets a single clip;
+        # keep all other clips' rendered pixmaps hot in clip_cache.
+        single_clip_id = None
+        if (
+            action
+            and action.type == "update"
+            and isinstance(action.key, list)
+            and len(action.key) >= 2
+            and str(action.key[0]).lower() == "clips"
+            and isinstance(action.key[1], dict)
+            and action.key[1].get("id")
+        ):
+            single_clip_id = action.key[1]["id"]
+
+        if single_clip_id is not None and hasattr(self.clip_painter, "invalidate_clip_render"):
+            self.clip_painter.invalidate_clip_render(single_clip_id)
+        else:
+            self.clip_painter.clear_render_cache()
         self.transition_painter.clear_cache()
         self.geometry.mark_dirty()
 
@@ -1151,6 +1166,7 @@ class TimelineWidgetBase(QWidget):
                 self._static_pixmap = pixmap
             painter.drawPixmap(0, 0, self._static_pixmap)
 
+            self.playback_cache_painter.paint(painter)
             self.playhead_painter.paint(painter)
             self.ruler_painter.paint_overlay(painter)
             self.scrollbar_painter.paint(painter)
@@ -1191,13 +1207,11 @@ class TimelineWidgetBase(QWidget):
         self.clip_painter.paint(painter)
         self.transition_painter.paint(painter)
         self._paint_drag_preview(painter)
-        self.playback_cache_painter.paint(painter)
         self.keyframe_painter.paint(painter)
         self.track_painter.paint_names(painter)
         self.keyframe_panel_painter.paint(painter, mode="overlay")
         self.selection_painter.paint(painter)
         self.ruler_painter.paint(painter)
-        self.playback_cache_painter.paint(painter)
         self.marker_painter.paint(painter)
 
     def _paint_focus_ring(self, painter):
@@ -1335,14 +1349,14 @@ class TimelineWidgetBase(QWidget):
         if not isinstance(cache_dict, dict):
             if self._playback_cache_ranges:
                 self._playback_cache_ranges = []
-                self.update()
+                QWidget.update(self)
             return
 
         ranges_data = cache_dict.get("ranges")
         if not isinstance(ranges_data, list):
             if self._playback_cache_ranges:
                 self._playback_cache_ranges = []
-                self.update()
+                QWidget.update(self)
             return
 
         def _to_float(value):
@@ -1410,7 +1424,8 @@ class TimelineWidgetBase(QWidget):
 
         if changed:
             self._playback_cache_ranges = new_ranges
-            self.update()
+            # Playback cache bar paints on the overlay layer, so avoid dirtying _static_pixmap.
+            QWidget.update(self)
 
     def dragEnterEvent(self, event):
         self._drag_payload = None

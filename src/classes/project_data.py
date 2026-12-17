@@ -426,53 +426,71 @@ class ProjectDataStore(JsonDataStore, UpdateInterface):
         # update_untracked(["zenvi_cloud"], ...). load() merges it into older files.
         self._data.setdefault("zenvi_cloud", {})
 
+    @classmethod
+    def _profile_dir_index(cls, folder):
+        """Cached {description: (path, key)} index for a profile folder, invalidated by mtime."""
+        if not hasattr(cls, "_profile_scan_cache"):
+            cls._profile_scan_cache = {}
+        try:
+            mtime = os.path.getmtime(folder)
+        except OSError:
+            return {}
+        cached = cls._profile_scan_cache.get(folder)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
+        by_desc = {}
+        by_key = {}
+        try:
+            entries = list(reversed(sorted(os.listdir(folder))))
+        except OSError:
+            entries = []
+        for filename in entries:
+            profile_path = os.path.join(folder, filename)
+            if os.path.isdir(profile_path):
+                continue
+            try:
+                temp_profile = openshot.Profile(profile_path)
+                desc = temp_profile.info.description
+                key = temp_profile.Key()
+                by_desc.setdefault(desc, profile_path)
+                by_key.setdefault(key, profile_path)
+            except RuntimeError as e:
+                log.error("Failed to parse file '%s' as a profile: %s" % (profile_path, e))
+        index = (by_desc, by_key)
+        cls._profile_scan_cache[folder] = (mtime, index)
+        return index
+
     def get_profile(self, profile_desc=None, profile_key=None):
-        """Attempt to find a specific profile"""
+        """Attempt to find a specific profile (using mtime-cached directory indexes)."""
         profile = None
 
-        # Loop through legacy profiles
-        LEGACY_PROFILE_PATH = os.path.join(info.PROFILES_PATH, "legacy")
-        legacy_profile = None
-        legacy_profile_match = None  # Find the equivalent match of this legacy (if any)
-        for legacy_filename in os.listdir(LEGACY_PROFILE_PATH):
-            legacy_profile_path = os.path.join(LEGACY_PROFILE_PATH, legacy_filename)
-            try:
-                # Load Profile and append description
-                temp_profile = openshot.Profile(legacy_profile_path)
-                if profile_desc == temp_profile.info.description:
-                    legacy_profile = temp_profile
-                    break
-            except RuntimeError:
-                # Ignore legacy parsing errors
-                pass
-
-        # Loop through profiles
+        # Check current profile folders first using cached description index
         profile_dirs = [info.USER_PROFILES_PATH, info.PROFILES_PATH]
         available_dirs = [f for f in profile_dirs if os.path.exists(f)]
         for profile_folder in available_dirs:
-            for file in reversed(sorted(os.listdir(profile_folder))):
-                profile_path = os.path.join(profile_folder, file)
-                if os.path.isdir(profile_path):
-                    continue
+            by_desc, _ = self._profile_dir_index(profile_folder)
+            match_path = by_desc.get(profile_desc)
+            if match_path:
                 try:
-                    # Load Profile and append description
-                    temp_profile = openshot.Profile(profile_path)
-
-                    if profile_desc == temp_profile.info.description:
-                        profile = self.apply_profile(temp_profile)
-                        break
-                    if legacy_profile and legacy_profile.Key() == temp_profile.Key():
-                        # Switch from legacy profile to new profile
-                        legacy_profile_match = temp_profile
-
+                    return self.apply_profile(openshot.Profile(match_path))
                 except RuntimeError as e:
-                    # This exception occurs when there's a problem parsing the Profile file - display a message and continue
-                    log.error("Failed to parse file '%s' as a profile: %s" % (profile_path, e))
+                    log.error("Failed to parse file '%s' as a profile: %s" % (match_path, e))
 
-        # Upgrade a legacy profile (if needed). Sometimes legacy profiles do match a new profile description, so
-        # only upgrade if we have not already found a profile matching the description
-        if not profile and legacy_profile_match:
-            profile = self.apply_profile(legacy_profile_match)
+        # Fall back to legacy profiles and upgrade by Key()
+        legacy_dir = os.path.join(info.PROFILES_PATH, "legacy")
+        if os.path.exists(legacy_dir):
+            legacy_by_desc, _ = self._profile_dir_index(legacy_dir)
+            legacy_path = legacy_by_desc.get(profile_desc)
+            if legacy_path:
+                try:
+                    legacy_key = openshot.Profile(legacy_path).Key()
+                    for profile_folder in available_dirs:
+                        _, by_key = self._profile_dir_index(profile_folder)
+                        upgrade_path = by_key.get(legacy_key)
+                        if upgrade_path:
+                            return self.apply_profile(openshot.Profile(upgrade_path))
+                except RuntimeError:
+                    pass
 
         return profile
 
