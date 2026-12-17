@@ -4884,11 +4884,10 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         if self.filesView == self.filesTreeView:
             self.filesTreeView.refresh_view()
 
-        # Setup transitions tree and list views
+        # Setup transitions tree and list views (populate after first paint)
         self.transition_model = TransitionsModel()
         self.transitionsTreeView = TransitionsTreeView(self.transition_model)
         self.transitionsListView = TransitionsListView(self.transition_model)
-        self.transition_model.update_model()
         self.tabTransitions.layout().insertWidget(-1, self.transitionsTreeView)
         self.tabTransitions.layout().insertWidget(-1, self.transitionsListView)
         if s.get("transitions_view") == "details":
@@ -4903,11 +4902,10 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         if self.transitionsView == self.transitionsTreeView:
             self.transitionsTreeView.refresh_columns()
 
-        # Setup effects tree
+        # Setup effects tree (populate after first paint)
         self.effects_model = EffectsModel()
         self.effectsTreeView = EffectsTreeView(self.effects_model)
         self.effectsListView = EffectsListView(self.effects_model)
-        self.effects_model.update_model()
         self.tabEffects.layout().insertWidget(-1, self.effectsTreeView)
         self.tabEffects.layout().insertWidget(-1, self.effectsListView)
         if s.get("effects_view") == "details":
@@ -4922,11 +4920,29 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         if self.effectsView == self.effectsTreeView:
             self.effectsTreeView.refresh_columns()
 
-        # Setup emojis view
+        # Setup emojis view (populate after first paint — avoids parsing 530 KB JSON before window.show)
         self.emojis_model = EmojisModel()
-        self.emojis_model.update_model()
         self.emojiListView = EmojisListView(self.emojis_model)
         self.tabEmojis.layout().addWidget(self.emojiListView)
+
+        self._secondary_models_populated = False
+        QTimer.singleShot(0, self._populate_secondary_models)
+
+    def _populate_secondary_models(self):
+        """Populate hidden browser tabs (Transitions, Effects, Emojis) after the window appears."""
+        if getattr(self, "_secondary_models_populated", False):
+            return
+        self._secondary_models_populated = True
+        for model in (
+            getattr(self, "transition_model", None),
+            getattr(self, "effects_model", None),
+            getattr(self, "emojis_model", None),
+        ):
+            if model is not None:
+                try:
+                    model.update_model()
+                except Exception:
+                    log.debug("Deferred model population failed for %s", model, exc_info=True)
 
     def _on_files_search(self):
         """Run the stock footage + music search for the current query."""

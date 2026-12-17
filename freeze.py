@@ -289,7 +289,11 @@ try:
     print("Imported classes.info", flush=True)
     from classes.logger import log
     print("Imported classes.logger", flush=True)
-    from classes.openshot_import_diag import prune_bundled_sources, write_bundle_manifest
+    from classes.openshot_import_diag import (
+        compile_bundled_sources,
+        prune_bundled_sources,
+        write_bundle_manifest,
+    )
 except BaseException:
     import traceback
     traceback.print_exc()
@@ -954,6 +958,38 @@ if os.path.exists(_env_local):
 build_exe_options["packages"] = python_packages
 build_exe_options["include_files"] = src_files + external_so_files
 build_exe_options["includes"] = python_modules
+# Pack verified pure-Python stdlib and dependency packages into library.zip to
+# eliminate >1,000 loose NTFS file opens (and Defender scans) on Windows startup
+# while keeping native/data-file packages unpacked on disk.
+build_exe_options["zip_include_packages"] = [
+    "encodings",
+    "collections",
+    "email",
+    "http",
+    "html",
+    "importlib",
+    "json",
+    "logging",
+    "multiprocessing",
+    "urllib",
+    "xml",
+    "asyncio",
+    "concurrent",
+    "re",
+    "idna",
+    "urllib3",
+    "requests",
+    "httpx",
+    "httpcore",
+    "anyio",
+    "sniffio",
+    "starlette",
+    "uvicorn",
+    "h11",
+    "sentry_sdk",
+    "websocket",
+]
+build_exe_options["zip_exclude_packages"] = "*"
 build_exe_options["excludes"] = ["distutils",
                                  "setuptools",
                                  "tkinter",
@@ -1068,10 +1104,13 @@ if sys.platform == "win32":
             else:
                 log.warning("WARNING: %s not found — Gemini indexing will fail in the frozen build" % _name)
 
-    # Last Windows post-build step, so the list covers everything shipped. When
-    # antivirus quarantines one of these, the startup error names it.
+    # Last Windows post-build step, so the list covers everything shipped. Pre-compile
+    # lazily-imported app modules to sibling .pyc before pruning raw .py sources so
+    # installed builds under read-only Program Files never re-parse .py on launch.
     for frozen_path in os.listdir(build_path):
         if frozen_path.startswith("exe") and os.path.isdir(os.path.join(build_path, frozen_path, "lib")):
+            compiled = compile_bundled_sources(os.path.join(build_path, frozen_path))
+            log.info("Pre-compiled %d bundled Python module(s) in %s" % (compiled, frozen_path))
             prune_bundled_sources(os.path.join(build_path, frozen_path))
             log.info("Wrote %s" % write_bundle_manifest(os.path.join(build_path, frozen_path)))
 

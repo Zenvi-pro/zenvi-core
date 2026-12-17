@@ -242,11 +242,17 @@ from qt_api import QtCore, QtWidgets, QtWebEngineWidgets
 Qt = QtCore.Qt
 QApplication = QtWidgets.QApplication
 
+def _should_preload_opengl(platform_name: str) -> bool:
+    """Preload PyOpenGL only on Linux (X11/QtWebEngine workaround; 1-3s waste on Windows/macOS)."""
+    return str(platform_name or "").startswith("linux")
+
+
 try:
     # This apparently has to be done before loading QtQuick
     # (via QtWebEgine) AND before creating the QApplication instance
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
-    from OpenGL import GL  # noqa
+    if _should_preload_opengl(sys.platform):
+        from OpenGL import GL  # noqa
 except Exception:
     pass
 
@@ -332,6 +338,47 @@ def _exit_unanswered_handoff(outcome, detail):
     except Exception:
         logger.error("Could not show the already-running notice", exc_info=True)
     sys.exit(1)
+
+
+def _show_startup_splash(qt_app):
+    """Show a lightweight native splash immediately in frozen GUI builds for instant feedback."""
+    try:
+        from qt_api import QColor, QFont, QPainter, QPixmap, QSplashScreen
+
+        w, h = 360, 180
+        pix = QPixmap(w, h)
+        pix.fill(QColor("#0a0a0c"))
+        painter = QPainter(pix)
+        try:
+            painter.setPen(QColor("#242429"))
+            painter.drawRect(0, 0, w - 1, h - 1)
+            icon_path = os.path.join(info.PATH, "xdg", "zenvi.ico")
+            if not os.path.isfile(icon_path):
+                icon_path = os.path.join(info.IMAGES_PATH, "zenvi.png")
+            if os.path.isfile(icon_path):
+                logo = QPixmap(icon_path)
+                if not logo.isNull():
+                    scaled = logo.scaled(48, 48, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                    painter.drawPixmap((w - scaled.width()) // 2, 34, scaled)
+            title_font = QFont()
+            title_font.setPointSize(14)
+            title_font.setBold(True)
+            painter.setFont(title_font)
+            painter.setPen(QColor("#f5f5f7"))
+            painter.drawText(0, 92, w, 28, Qt.AlignCenter, "Zenvi")
+            sub_font = QFont()
+            sub_font.setPointSize(9)
+            painter.setFont(sub_font)
+            painter.setPen(QColor("#9a9aa6"))
+            painter.drawText(0, 126, w, 24, Qt.AlignCenter, "Starting editor...")
+        finally:
+            painter.end()
+        splash = QSplashScreen(pix, Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
+        splash.show()
+        qt_app.processEvents()
+        return splash
+    except Exception:
+        return None
 
 
 def main():
@@ -494,6 +541,11 @@ def main():
     app.start_instance_server()
     agent_mcp_server.enable_discovery(mcp_discovery.GUI)
 
+    # Show instant visual feedback in frozen GUI builds (no console window)
+    splash = None
+    if getattr(sys, "frozen", False) and not args.headless:
+        splash = _show_startup_splash(app)
+
     # Launch GUI and start event loop.
     # MainWindow construction and the event loop are the two largest bodies of
     # code in the app; an exception escaping either used to end the process with
@@ -501,8 +553,17 @@ def main():
     try:
         gui_ready = app.gui()
     except Exception:
+        if splash is not None:
+            splash.close()
         _report_startup_failure("failed while building the main window")
         sys.exit(1)
+    finally:
+        if splash is not None:
+            win = getattr(app, "window", None)
+            if win is not None:
+                splash.finish(win)
+            else:
+                splash.close()
 
     if gui_ready:
         # Qt6 bindings expose exec(); Qt5 bindings have both exec() and exec_().
