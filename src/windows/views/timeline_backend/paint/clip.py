@@ -39,7 +39,6 @@ from qt_api import (
     QPixmap,
     QRadialGradient,
 )
-from qt_api import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
 import copy
 import json
 import math
@@ -253,6 +252,15 @@ class ClipPainter(BasePainter):
         self._last_thumb_request_time.clear()
         self._slot_fallback_cache.clear()
         self._retime_preview_cache.clear()
+
+    def invalidate_clip_render(self, clip_id):
+        """Evict rendered pixmaps for one clip without wiping the rest of clip_cache."""
+        if clip_id is None:
+            return
+        cid = str(clip_id)
+        for key in [k for k in list(self.clip_cache.keys()) if isinstance(k, tuple) and k and str(k[0]) == cid]:
+            self.clip_cache.pop(key, None)
+        self._retime_preview_cache.pop(cid, None)
 
     def invalidate_clip_thumbnails(
         self,
@@ -787,44 +795,29 @@ class ClipPainter(BasePainter):
         return result
 
     def _draw_clip_shadow(self, img, w, h, blur, radius, shadow_col, ratio):
+        """Draw a soft multi-pass drop shadow directly onto *img* (avoids QGraphicsScene/BlurEffect)."""
         if blur <= 0 or not shadow_col.isValid():
             return
 
-        img_w = img.width()
-        img_h = img.height()
-        shadow = QImage(img_w, img_h, QImage.Format_ARGB32_Premultiplied)
-        shadow.fill(0)
-
-        fill_color = QColor(shadow_col)
-        fill_color.setAlpha(int(fill_color.alpha() * 0.7))
-
-        shadow_painter = QPainter(shadow)
-        shadow_painter.setRenderHint(QPainter.Antialiasing, True)
+        painter = QPainter(img)
+        painter.setRenderHint(QPainter.Antialiasing, True)
         if ratio != 1.0:
-            shadow_painter.scale(ratio, ratio)
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(blur, blur, w, h), radius, radius)
-        shadow_painter.fillPath(path, fill_color)
-        shadow_painter.end()
+            painter.scale(ratio, ratio)
 
-        shadow_pix = QPixmap.fromImage(shadow)
-        blur_effect = QGraphicsBlurEffect()
-        blur_effect.setBlurRadius(max(0.1, float(blur) * ratio))
-
-        scene = QGraphicsScene()
-        item = QGraphicsPixmapItem(shadow_pix)
-        item.setGraphicsEffect(blur_effect)
-        scene.addItem(item)
-
-        blurred = QImage(img_w, img_h, QImage.Format_ARGB32_Premultiplied)
-        blurred.fill(0)
-        blur_painter = QPainter(blurred)
-        scene.render(blur_painter, QRectF(), QRectF(0, 0, img_w, img_h))
-        blur_painter.end()
-
-        composite = QPainter(img)
-        composite.drawImage(0, 0, blurred)
-        composite.end()
+        base_alpha = shadow_col.alpha()
+        steps = 3
+        for idx in range(steps):
+            frac = (steps - idx) / float(steps)
+            pad = blur * frac
+            alpha = int(base_alpha * (0.14 if idx == 0 else 0.22 if idx == 1 else 0.34))
+            if alpha <= 0:
+                continue
+            col = QColor(shadow_col.red(), shadow_col.green(), shadow_col.blue(), alpha)
+            rect = QRectF(blur - pad, blur - pad, w + (pad * 2.0), h + (pad * 2.0))
+            path = QPainterPath()
+            path.addRoundedRect(rect, radius + pad * 0.5, radius + pad * 0.5)
+            painter.fillPath(path, col)
+        painter.end()
 
     def _clip_fill_path(self, rect, includes_start=True, includes_end=True):
         if rect.width() <= 0.0 or rect.height() <= 0.0:

@@ -112,14 +112,29 @@ def remove_models() -> int:
     return count
 
 
+IDLE_SECONDS = 60.0
 _sessions: Dict[str, Any] = {}
 _lock = threading.Lock()
+_idle_timer: Optional[threading.Timer] = None
+
+
+def _reset_idle_timer_locked() -> None:
+    global _idle_timer
+    if _idle_timer is not None:
+        _idle_timer.cancel()
+        _idle_timer = None
+    if IDLE_SECONDS > 0:
+        timer = threading.Timer(IDLE_SECONDS, clear_sessions)
+        timer.daemon = True
+        timer.start()
+        _idle_timer = timer
 
 
 def session(name: str) -> Any:
-    """The loaded onnxruntime session for a model (cached). Raises ``PeopleUnavailable`` saying what is missing."""
+    """The loaded onnxruntime session for a model (cached with idle eviction)."""
     with _lock:
         if name in _sessions:
+            _reset_idle_timer_locked()
             return _sessions[name]
         if not runtime_available():
             raise PeopleUnavailable("people identity needs the onnxruntime package (pip install -r requirements-speech.txt)")
@@ -131,9 +146,14 @@ def session(name: str) -> Any:
         opts.log_severity_level = 3
         opts.intra_op_num_threads = 2
         _sessions[name] = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
+        _reset_idle_timer_locked()
         return _sessions[name]
 
 
 def clear_sessions() -> None:
+    global _idle_timer
     with _lock:
+        if _idle_timer is not None:
+            _idle_timer.cancel()
+            _idle_timer = None
         _sessions.clear()

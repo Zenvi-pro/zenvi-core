@@ -527,18 +527,24 @@ class UpdateManager:
                 get_app().processEvents()
 
             # Iterate each action in this transaction
-            for index, last_action in enumerate(last_transactions):
-                reverse = self.get_reverse_action(last_action)
+            ignored_ui = False
+            try:
+                for index, last_action in enumerate(last_transactions):
+                    reverse = self.get_reverse_action(last_action)
 
-                # Ignore updates to UI on all actions except last one
-                ignore_refresh = (index != len(last_transactions) - 1)
-                get_app().window.IgnoreUpdates.emit(ignore_refresh, True)
+                    # Ignore updates to UI on all actions except last one
+                    ignore_refresh = (index != len(last_transactions) - 1)
+                    ignored_ui = ignore_refresh
+                    get_app().window.IgnoreUpdates.emit(ignore_refresh, True)
 
-                # Perform next undo action
-                self.dispatch_action(reverse)
+                    # Perform next undo action
+                    self.dispatch_action(reverse)
 
-                # Verify selections are still valid objects
-                get_app().window.verifySelections()
+                    # Verify selections are still valid objects
+                    get_app().window.verifySelections()
+            finally:
+                if ignored_ui:
+                    get_app().window.IgnoreUpdates.emit(False, True)
         finally:
             self._undo_redo_busy = False
 
@@ -568,10 +574,16 @@ class UpdateManager:
 
             self.pending_action = None
 
-            for index, next_action in enumerate(prepared):
-                ignore_refresh = (index != len(prepared) - 1)
-                get_app().window.IgnoreUpdates.emit(ignore_refresh, True)
-                self.dispatch_action(next_action)
+            ignored_ui = False
+            try:
+                for index, next_action in enumerate(prepared):
+                    ignore_refresh = (index != len(prepared) - 1)
+                    ignored_ui = ignore_refresh
+                    get_app().window.IgnoreUpdates.emit(ignore_refresh, True)
+                    self.dispatch_action(next_action)
+            finally:
+                if ignored_ui:
+                    get_app().window.IgnoreUpdates.emit(False, True)
         finally:
             self._undo_redo_busy = False
 
@@ -594,14 +606,12 @@ class UpdateManager:
             action.transaction,
         )
 
-        try:
-            # Loop through all listeners
-            for listener in self.updateListeners:
-                # Invoke change method on listener
+        # Loop through a snapshot of listeners; one failing listener must not drop the rest.
+        for listener in list(self.updateListeners):
+            try:
                 listener.changed(action)
-
-        except Exception as ex:
-            log.error("Couldn't apply '{}' to update listener: {}\n{}".format(action.type, listener, ex))
+            except Exception as ex:
+                log.error("Couldn't apply '{}' to update listener: {}\n{}".format(action.type, listener, ex))
         self.update_watchers()
 
     def commit_data_version(self):

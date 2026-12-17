@@ -30,6 +30,47 @@ def write_bundle_manifest(install_dir: str) -> str:
     return path
 
 
+_SKIP_COMPILE_PARTS = (
+    ("blender", "scripts"),
+    ("tests",),
+)
+
+
+def compile_bundled_sources(install_dir: str) -> int:
+    """Pre-compile remaining .py modules under ``install_dir``/lib to sibling .pyc files.
+
+    cx_Freeze only compiles modules its static finder discovers; lazily imported
+    app modules would otherwise remain raw .py under read-only Program Files
+    and get re-parsed from source on every launch. Blender scripts stay raw .py.
+    """
+    import py_compile
+
+    lib = os.path.join(install_dir, "lib")
+    if not os.path.isdir(lib):
+        return 0
+    compiled = 0
+    for root, dirs, files in os.walk(lib):
+        rel = os.path.relpath(root, lib)
+        parts = tuple(p.lower() for p in rel.split(os.sep) if p and p != ".")
+        if any(parts[:len(skip)] == skip for skip in _SKIP_COMPILE_PARTS):
+            dirs[:] = []
+            continue
+        for name in files:
+            if not name.endswith(".py"):
+                continue
+            src_path = os.path.join(root, name)
+            pyc_path = src_path + "c"
+            if os.path.isfile(pyc_path):
+                continue
+            try:
+                out = py_compile.compile(src_path, cfile=pyc_path, doraise=False)
+                if out and os.path.isfile(pyc_path):
+                    compiled += 1
+            except Exception:
+                pass
+    return compiled
+
+
 def prune_bundled_sources(install_dir: str) -> None:
     """Leave one bytecode-only copy of the app under ``install_dir``/lib.
 

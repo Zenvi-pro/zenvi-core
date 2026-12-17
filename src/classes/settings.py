@@ -37,19 +37,30 @@ from classes.logger import log
 from classes.json_data import JsonDataStore
 import openshot
 
-# Thread counts the app used before OpenShot #5990 made libopenshot detect them.
+# Fallback thread counts when CPU count cannot be queried.
 LEGACY_OMP_THREADS = 12
 LEGACY_FF_THREADS = 8
+
+
+def default_thread_counts(cpu_count=None):
+    """Return adaptive (omp_threads, ffmpeg_threads) scaled to logical CPU count."""
+    cpus = os.cpu_count() if cpu_count is None else cpu_count
+    if not cpus or cpus <= 0:
+        return LEGACY_OMP_THREADS, LEGACY_FF_THREADS
+    cpus = int(cpus)
+    omp = max(2, min(cpus, 24))
+    ff = max(2, min(max(2, (cpus * 2) // 3), 16))
+    return omp, ff
 
 
 def lib_default_thread_counts():
     """Return (omp_threads, ffmpeg_threads) defaults for this libopenshot build.
 
     libopenshot 1.0 exposes runtime-detected defaults (DefaultOMPThreads /
-    DefaultFFThreads). Older builds (Zenvi currently ships 0.5.x) do not, so fall
-    back to the legacy constants instead of crashing at startup.
+    DefaultFFThreads). Older builds (Zenvi currently ships 0.5.x) do not, so
+    scale adaptively with detected CPU count instead of a fixed constant.
     """
-    omp_threads, ff_threads = LEGACY_OMP_THREADS, LEGACY_FF_THREADS
+    omp_threads, ff_threads = default_thread_counts()
     try:
         lib_settings = openshot.Settings.Instance()
     except Exception:
@@ -149,17 +160,11 @@ class SettingStore(JsonDataStore):
     def set(self, key, value):
         """ Store setting, but adding isn't allowed. All possible settings must be in default settings file. """
         key = key.lower()
-
-        # Index settings values (for easy updates)
-        user_values = {
-            item["setting"].lower(): item
-            for item in self._data
-            if all(["setting" in item, "value" in item])
-        }
+        user_values = self._settings_index()
 
         # Save setting
         if key in user_values:
-            user_values[key].update({"value": value})
+            user_values[key]["value"] = value
         else:
             log.warning(
                 "{} key '{}' not valid. The following are valid: {}".format(
@@ -177,6 +182,7 @@ class SettingStore(JsonDataStore):
             self.read_from_file(self.defaults_path)
         )
         self._data = default_settings
+        self._list_index_key = None
 
         # Try to find user settings dir, give up if it's not there
         if not os.path.exists(info.USER_PATH):
@@ -204,6 +210,7 @@ class SettingStore(JsonDataStore):
                 new_keys ={name: self.get(name) for name in ("actionRedo", "actionAddTrack")}
                 # Merge sources, excluding user settings not found in default
                 self._data = self.merge_settings(default_settings, user_settings)
+                self._list_index_key = None
                 # Ctrl+Y used to add a track and Redo was Ctrl+Shift+Z only: a
                 # shortcut still on its old default follows the new one.
                 for name, old in (("actionRedo", "Ctrl+Shift+Z"), ("actionAddTrack", "Ctrl+Y")):
@@ -312,6 +319,7 @@ class SettingStore(JsonDataStore):
                 return False
 
         self._data = updated_settings
+        self._list_index_key = None
         return requires_restart
 
     def pathSettings(self, action: actionType):

@@ -138,16 +138,26 @@ def compute_facts(
     if not probe.get("has_audio"):
         not_applicable(S.LAYER_AUDIO, S.LAYER_SPEECH, why="no audio track")
 
-    # ---- structure + look: one decode pass ------------------------------------------------
+    # ---- structure + look and audio: independent passes, run concurrently when both needed ----
+    from concurrent.futures import ThreadPoolExecutor
+
     shots: list = []
     structure_ran = False
-    if not probe.get("has_video"):
-        layers[S.LAYER_STRUCTURE] = layers[S.LAYER_LOOK] = SKIPPED
-    elif _is_current(shelf, sha, S.LAYER_STRUCTURE) and _is_current(shelf, sha, S.LAYER_LOOK):
-        layers[S.LAYER_STRUCTURE] = layers[S.LAYER_LOOK] = CACHED
-        saved = shelf.read_json(sha, "structure.json") or {}
-        shots = saved.get("shots") or []
-    else:
+    need_video = bool(probe.get("has_video")) and not (
+        _is_current(shelf, sha, S.LAYER_STRUCTURE) and _is_current(shelf, sha, S.LAYER_LOOK)
+    )
+    need_audio = bool(probe.get("has_audio")) and not _is_current(shelf, sha, S.LAYER_AUDIO)
+
+    def _run_video_pass():
+        nonlocal shots, structure_ran
+        if not probe.get("has_video"):
+            layers[S.LAYER_STRUCTURE] = layers[S.LAYER_LOOK] = SKIPPED
+            return
+        if not need_video:
+            layers[S.LAYER_STRUCTURE] = layers[S.LAYER_LOOK] = CACHED
+            saved = shelf.read_json(sha, "structure.json") or {}
+            shots = saved.get("shots") or []
+            return
         try:
             acc = look_mod.LookAccumulator()
             result = structure_mod.analyze_structure(
@@ -176,16 +186,16 @@ def compute_facts(
         except Exception as exc:
             fail(S.LAYER_STRUCTURE, exc)
             layers[S.LAYER_LOOK] = FAILED
-    report("structure", 1.0)
-    if cancelled():
-        raise Cancelled()
+        finally:
+            report("structure", 1.0)
 
-    # ---- audio ---------------------------------------------------------------------------------
-    if not probe.get("has_audio"):
-        layers[S.LAYER_AUDIO] = SKIPPED
-    elif _is_current(shelf, sha, S.LAYER_AUDIO):
-        layers[S.LAYER_AUDIO] = CACHED
-    else:
+    def _run_audio_pass():
+        if not probe.get("has_audio"):
+            layers[S.LAYER_AUDIO] = SKIPPED
+            return
+        if not need_audio:
+            layers[S.LAYER_AUDIO] = CACHED
+            return
         try:
             result_a = audio_mod.analyze_audio(path, probe, should_cancel=should_cancel,
                                                on_progress=lambda f: report("audio", f))
@@ -200,7 +210,20 @@ def compute_facts(
             raise Cancelled()
         except Exception as exc:
             fail(S.LAYER_AUDIO, exc)
-    report("audio", 1.0)
+        finally:
+            report("audio", 1.0)
+
+    if need_video and need_audio:
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="media-facts") as pool:
+            f_vid = pool.submit(_run_video_pass)
+            f_aud = pool.submit(_run_audio_pass)
+            f_vid.result()
+            f_aud.result()
+    else:
+        _run_video_pass()
+        if cancelled():
+            raise Cancelled()
+        _run_audio_pass()
     if cancelled():
         raise Cancelled()
 

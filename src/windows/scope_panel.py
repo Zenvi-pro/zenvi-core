@@ -26,6 +26,7 @@
  """
 
 import math
+import numpy as np
 import os
 
 from qt_api import (
@@ -322,6 +323,51 @@ def build_vectorscope_image(flat, size, zoom_factor, display):
 
 # ─── Waveform painter ────────────────────────────────────────────────────────
 
+
+def _waveform_rgb_bytes(flat, columns, bins, rgb):
+    """Vectorized columns x bins RGB888 buffer for WaveformWidget (matches sqrt density curve)."""
+    arr = np.asarray(flat, dtype=np.float32)
+    if arr.size != columns * bins:
+        return None
+    max_val = float(arr.max()) if arr.size else 0.0
+    if max_val <= 0.0:
+        return bytes(columns * bins * 3)
+    # Input is column-major [col * bins + b]; output image is row-major top-down (row = bins - 1 - b).
+    grid = arr.reshape((columns, bins)).T[::-1]
+    t = np.zeros_like(grid, dtype=np.int32)
+    nz = grid > 0.0
+    if np.any(nz):
+        t[nz] = np.minimum(255, (np.sqrt(grid[nz] / max_val) * 255.0).astype(np.int32))
+    r0, g0, b0 = int(rgb[0]), int(rgb[1]), int(rgb[2])
+    out = np.empty((bins, columns, 3), dtype=np.uint8)
+    out[:, :, 0] = (r0 * t) // 255
+    out[:, :, 1] = (g0 * t) // 255
+    out[:, :, 2] = (b0 * t) // 255
+    return out.tobytes()
+
+
+def _waveform_overlay_rgb_bytes(r_flat, g_flat, b_flat, columns, bins):
+    """Vectorized RGB overlay buffer for WaveformWidget."""
+    n = columns * bins
+    r = np.asarray(r_flat, dtype=np.float32)
+    if r.size != n:
+        return None
+    g = np.asarray(g_flat, dtype=np.float32) if g_flat and len(g_flat) == n else np.zeros(n, dtype=np.float32)
+    b = np.asarray(b_flat, dtype=np.float32) if b_flat and len(b_flat) == n else np.zeros(n, dtype=np.float32)
+    max_val = float(max(r.max(initial=0.0), g.max(initial=0.0), b.max(initial=0.0)))
+    if max_val <= 0.0:
+        return bytes(n * 3)
+    out = np.empty((bins, columns, 3), dtype=np.uint8)
+    for ch_idx, (chan, scale) in enumerate(((r, 220), (g, 190), (b, 220))):
+        grid = chan.reshape((columns, bins)).T[::-1]
+        t = np.zeros_like(grid, dtype=np.int32)
+        nz = grid > 0.0
+        if np.any(nz):
+            t[nz] = np.minimum(255, (np.sqrt(grid[nz] / max_val) * 255.0).astype(np.int32))
+        out[:, :, ch_idx] = np.minimum(255, (t * scale) // 255)
+    return out.tobytes()
+
+
 class WaveformWidget(QWidget):
     """Luma / RGB waveform density heatmap painter."""
 
@@ -350,34 +396,20 @@ class WaveformWidget(QWidget):
 
     # ── helpers ──────────────────────────────────────────────────────────────
 
-    @staticmethod
-    def _density_to_byte(count, max_val):
-        """Boost low-density samples so sparse scopes stay visible."""
-        if count <= 0 or max_val <= 0:
-            return 0
-        return min(255, int(math.sqrt(count / max_val) * 255))
-
     def _build_img(self, flat, columns, bins, rgb):
         """Build a columns×bins RGB888 QImage from a waveform flat array."""
         if not flat or len(flat) != columns * bins:
             return None
-        max_val = max(flat) or 1
-        r0, g0, b0 = rgb
-        buf = bytearray(columns * bins * 3)
-        for col in range(columns):
-            base = col * bins
-            for b in range(bins):
-                count = flat[base + b]
-                if not count:
-                    continue
-                t = self._density_to_byte(count, max_val)
-                row = bins - 1 - b
-                idx = (row * columns + col) * 3
-                buf[idx]     = r0 * t // 255
-                buf[idx + 1] = g0 * t // 255
-                buf[idx + 2] = b0 * t // 255
-        # Detach from the temporary Python buffer so paint reads stable pixels.
-        return QImage(bytes(buf), columns, bins, columns * 3, QImage.Format_RGB888).copy()
+        cache = getattr(self, "_img_cache", None)
+        cache_key = (id(flat), columns, bins, rgb)
+        if cache is not None and cache[0] == cache_key:
+            return cache[1]
+        raw = _waveform_rgb_bytes(flat, columns, bins, rgb)
+        if raw is None:
+            return None
+        img = QImage(raw, columns, bins, columns * 3, QImage.Format_RGB888).copy()
+        self._img_cache = (cache_key, img)
+        return img
 
     # ── paint ────────────────────────────────────────────────────────────────
 
@@ -420,25 +452,16 @@ class WaveformWidget(QWidget):
             g_flat = wf.get("green", [])
             b_flat = wf.get("blue",  [])
             if r_flat and len(r_flat) == columns * bins:
-                max_val = max(max(r_flat), max(g_flat) if g_flat else 0,
-                              max(b_flat) if b_flat else 0) or 1
-                buf = bytearray(columns * bins * 3)
-                for col in range(columns):
-                    base = col * bins
-                    for b in range(bins):
-                        rv = r_flat[base + b]
-                        gv = g_flat[base + b] if g_flat else 0
-                        bv = b_flat[base + b] if b_flat else 0
-                        if not (rv or gv or bv):
-                            continue
-                        row = bins - 1 - b
-                        idx = (row * columns + col) * 3
-                        buf[idx]     = min(255, self._density_to_byte(rv, max_val) * 220 // 255)
-                        buf[idx + 1] = min(255, self._density_to_byte(gv, max_val) * 190 // 255)
-                        buf[idx + 2] = min(255, self._density_to_byte(bv, max_val) * 220 // 255)
-                img = QImage(bytes(buf), columns, bins, columns * 3,
-                             QImage.Format_RGB888).copy()
-                painter.drawImage(self.rect(), img)
+                ov_key = (id(r_flat), id(g_flat), id(b_flat), columns, bins)
+                ov_cache = getattr(self, "_overlay_cache", None)
+                if ov_cache is not None and ov_cache[0] == ov_key:
+                    img = ov_cache[1]
+                else:
+                    raw = _waveform_overlay_rgb_bytes(r_flat, g_flat, b_flat, columns, bins)
+                    img = QImage(raw, columns, bins, columns * 3, QImage.Format_RGB888).copy() if raw else None
+                    self._overlay_cache = (ov_key, img)
+                if img:
+                    painter.drawImage(self.rect(), img)
 
         else:
             # Single-channel modes: luma, red, green, blue
@@ -849,16 +872,16 @@ class AudioMeterWidget(QWidget):
 
             painter.fillRect(x, 0, bar_w, h, QColor(TOKENS["sunken"]))
 
-            rms_h = int(rms * h)
-            for row in range(rms_h):
-                ratio = row / h
-                if ratio > 0.8:
-                    color = QColor(220, 50, 50)
-                elif ratio > 0.6:
-                    color = QColor(220, 200, 50)
-                else:
-                    color = QColor(50, 200, 50)
-                painter.fillRect(x, h - row - 1, bar_w, 1, color)
+            rms_h = max(0, min(h, int(rms * h)))
+            if rms_h > 0 and h > 0:
+                green_top = min(rms_h, int(h * 0.6))
+                yellow_top = min(rms_h, int(h * 0.8))
+                if green_top > 0:
+                    painter.fillRect(x, h - green_top, bar_w, green_top, QColor(50, 200, 50))
+                if yellow_top > green_top:
+                    painter.fillRect(x, h - yellow_top, bar_w, yellow_top - green_top, QColor(220, 200, 50))
+                if rms_h > yellow_top:
+                    painter.fillRect(x, h - rms_h, bar_w, rms_h - yellow_top, QColor(220, 50, 50))
 
             if peak > 0:
                 peak_y = int((1.0 - peak) * h)

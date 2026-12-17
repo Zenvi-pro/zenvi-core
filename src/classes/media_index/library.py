@@ -19,10 +19,15 @@ import numpy as np
 
 from classes.media_index import quality, schema as S, vectors
 from classes.media_index.store import Shelf
+from classes.system_memory import vector_cache_max_rows
 
-MAX_CACHED_ROWS = 250_000      # about 750 MB of float32 at 768 dims
+MAX_CACHED_ROWS = 250_000      # upper ceiling on >=64 GB workstations
 _lock = threading.Lock()
 _cache: "OrderedDict[tuple, FileIndex]" = OrderedDict()
+
+
+def _max_cached_rows() -> int:
+    return min(MAX_CACHED_ROWS, vector_cache_max_rows())
 
 
 @dataclass
@@ -126,7 +131,8 @@ def load_file_index(shelf: Shelf, sha: str, *, file_id: str = "", name: str = ""
             idx = [i for i, r in enumerate(rows) if r.get("kind") in kinds]
             if idx and matrix is not None:
                 setattr(fi, name + "_rows", [rows[i] for i in idx])
-                setattr(fi, name + "_matrix", matrix[idx])
+                # Store as float16 in cache (50% less RAM; numpy @ promotes with float32 queries).
+                setattr(fi, name + "_matrix", np.asarray(matrix[idx], dtype=np.float16))
     fi.scenes = quality.scenes_of(fi)
     if shelf.layer_ready(sha, S.LAYER_MUSIC_DESC):
         fi.music_desc = list((shelf.read_json(sha, "music_desc.json") or {}).get("windows") or [])
@@ -155,7 +161,8 @@ def get_file_index(shelf: Shelf, sha: str, **kw: Any) -> Optional[FileIndex]:
             _cache.pop(old, None)
         _cache[key] = fi
         total = sum(v.rows for v in _cache.values())
-        while total > MAX_CACHED_ROWS and len(_cache) > 1:
+        row_limit = _max_cached_rows()
+        while total > row_limit and len(_cache) > 1:
             _, evicted = _cache.popitem(last=False)
             total -= evicted.rows
     return fi

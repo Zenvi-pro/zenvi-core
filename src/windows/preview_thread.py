@@ -39,6 +39,7 @@ import openshot  # Python module for libopenshot (required video editing module 
 from classes import update_batch
 from classes.app import get_app
 from classes.logger import log
+from classes.qt_main_thread import invoke_on_gui
 from classes.updates import UpdateInterface
 from windows.scope_panel import build_vectorscope_image, normalize_vectorscope_display
 
@@ -234,10 +235,13 @@ class PlayerWorker(QObject):
         project = get_app().project
 
         def update_project_sample_rate_without_dirty(value):
-            """Normalize startup audio settings without changing project dirty state."""
-            previous_dirty = project.has_unsaved_changes
-            get_app().updates.update_untracked(["sample_rate"], value)
-            project.has_unsaved_changes = previous_dirty
+            """Normalize startup audio settings on the GUI thread without dirtying project state."""
+            def _apply():
+                previous_dirty = project.has_unsaved_changes
+                get_app().updates.update_untracked(["sample_rate"], value)
+                project.has_unsaved_changes = previous_dirty
+
+            invoke_on_gui(_apply)
 
         # Check audio init error
         audio_error = self.player.GetError()
@@ -456,14 +460,18 @@ class PlayerWorker(QObject):
         FrameScope exposes per-channel data under the keys "red", "green",
         and "blue" matching that order. scope_panel.py reads those same keys.
         """
-        timeline = getattr(getattr(get_app().window, "timeline_sync", None), "timeline", None)
+        timeline_sync = getattr(get_app().window, "timeline_sync", None)
+        timeline = getattr(timeline_sync, "timeline", None)
         if not timeline:
             self.scope_ready.emit(frame_number, {}, {})
             return
         video, audio = {}, {}
         try:
+            from contextlib import nullcontext
             need_video = bool(need_waveform or need_histogram or need_vectorscope)
-            frame = timeline.GetFrame(frame_number)
+            timeline_lock = getattr(timeline_sync, "timeline_lock", None)
+            with (timeline_lock if timeline_lock is not None else nullcontext()):
+                frame = timeline.GetFrame(frame_number)
             scope = openshot.FrameScope()
             if need_waveform:
                 waveform_settings = waveform_render if isinstance(waveform_render, dict) else {}

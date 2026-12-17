@@ -1558,18 +1558,32 @@ def _pull_into(client: CloudClient, project_id: str, *, dest_root: str,
 def fetch_thumbnails(session: requests.Session, projects: Sequence[Mapping[str, Any]], *,
                      cancel: CancelToken, limit: int = 40,
                      max_bytes: int = 2 * 1024 * 1024) -> dict[str, bytes]:
-    """Thumbnail bytes by project id, for projects whose summary carries a ``thumbnailUrl``."""
-    out: dict[str, bytes] = {}
+    """Thumbnail bytes by project id, fetched concurrently over a bounded pool."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    targets: list[tuple[str, str]] = []
     for project in list(projects)[:limit]:
         url = project.get("thumbnailUrl")
         project_id = project.get("id")
-        if not isinstance(url, str) or not url.startswith("https://") or not isinstance(project_id, str):
-            continue
+        if isinstance(url, str) and url.startswith("https://") and isinstance(project_id, str):
+            targets.append((project_id, url))
+    if not targets:
+        return {}
+
+    def _one(item: tuple[str, str]) -> Optional[tuple[str, bytes]]:
+        pid, url = item
         cancel.check()
         try:
             response = session.get(url, timeout=(5.0, 10.0))
         except requests.RequestException:
-            continue
+            return None
         if response.status_code == 200 and 0 < len(response.content) <= max_bytes:
-            out[project_id] = response.content
+            return pid, response.content
+        return None
+
+    out: dict[str, bytes] = {}
+    with ThreadPoolExecutor(max_workers=min(4, len(targets)), thread_name_prefix="cloud-thumbs") as pool:
+        for res in pool.map(_one, targets):
+            if res is not None:
+                out[res[0]] = res[1]
     return out

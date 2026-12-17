@@ -590,11 +590,21 @@ class VideoWidget(QWidget, updates.UpdateInterface):
                 # Use explicit QSize (int dimensions) to avoid QSizeF issues on Retina displays
                 target_size = QSize(max(1, round(pix_size.width() * scale)),
                                     max(1, round(pix_size.height() * scale)))
-                # Rescale only when the frame, target size or DPR changes; repaints reuse the copy
-                key = (current_image.cacheKey(), target_size.width(), target_size.height(), scale)
+                # Use FastTransformation while playing to keep GUI thread light;
+                # upgrade to SmoothTransformation when paused for crisp inspection.
+                is_playing = False
+                try:
+                    player = getattr(getattr(self.win, "preview_thread", None), "player", None)
+                    is_playing = bool(player is not None and player.Mode() == openshot.PLAYBACK_PLAY)
+                except Exception:
+                    is_playing = False
+                smooth = not is_playing
+                mode = Qt.SmoothTransformation if smooth else Qt.FastTransformation
+                # Rescale only when the frame, target size, DPR, or quality mode changes
+                key = (current_image.cacheKey(), target_size.width(), target_size.height(), scale, smooth)
                 if self._scaled_cache is None or self._scaled_cache[0] != key:
                     self._scaled_cache = (key, current_image.scaled(
-                        target_size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                        target_size, Qt.KeepAspectRatio, mode))
                 painter.drawImage(viewport, self._scaled_cache[1])
 
             # Prep for transform UI

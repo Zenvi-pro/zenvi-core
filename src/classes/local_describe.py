@@ -177,7 +177,8 @@ def describe(path: str, media_type: str, prompt: str, schema: Dict[str, Any], du
         prompt += "\nThis segment is %.1f seconds long: times run from 0 to %.1f." % (duration, duration)
     prompt = ("%s\nSpeech is transcribed separately: leave out the transcript fields.\n"
               "Answer with one JSON object that follows this JSON schema:\n%s" % (prompt, json.dumps(schema)))
-    with tempfile.TemporaryDirectory(prefix="zenvi-describe-") as tmp:
+    from classes.local_model_coordinator import heavy_model_lease
+    with heavy_model_lease("local_describe"), tempfile.TemporaryDirectory(prefix="zenvi-describe-") as tmp:
         argv = [llama_program(), "cli", "-m", _model_path(MODEL[0]), "-mm", _model_path(PROJECTOR[0]),
                 MEDIA_FLAG[mt], path, "-sys", SYSTEM[mt], "-p", prompt, "-st", "--temp", "0",
                 # Without it, llama.cpp writes its answer to the controlling terminal rather than to our

@@ -46,13 +46,16 @@ import json
 import logging
 from pathlib import Path
 
-# On a packaged build, Contents/MacOS/lib/classes is a symlink into the signed
-# Resources/classes directory. Importing modules there would normally write
-# __pycache__/*.pyc into that directory on first run, adding files the code
-# signature never sealed and breaking Gatekeeper verification ("Zenvi is
-# damaged and can't be opened") on every subsequent launch. Disabling
-# bytecode caching for the whole process avoids that; harmless for dev runs.
-sys.dont_write_bytecode = True
+def _should_disable_bytecode(platform_name: str, frozen: bool) -> bool:
+    """Only frozen macOS bundles need bytecode disabled (signed symlinked Resources)."""
+    return platform_name == "darwin" and bool(frozen)
+
+
+# On a packaged macOS build, Contents/MacOS/lib/classes is a symlink into the
+# signed Resources/classes directory; writing __pycache__/*.pyc there would break
+# Gatekeeper verification. Keep .pyc caching enabled everywhere else for fast startup.
+if _should_disable_bytecode(sys.platform, getattr(sys, "frozen", False)):
+    sys.dont_write_bytecode = True
 
 
 def _prepend_dll_search_path_for_libopenshot():
@@ -239,11 +242,17 @@ from qt_api import QtCore, QtWidgets, QtWebEngineWidgets
 Qt = QtCore.Qt
 QApplication = QtWidgets.QApplication
 
+def _should_preload_opengl(platform_name: str) -> bool:
+    """Preload PyOpenGL only on Linux (X11/QtWebEngine workaround; 1-3s waste on Windows/macOS)."""
+    return str(platform_name or "").startswith("linux")
+
+
 try:
     # This apparently has to be done before loading QtQuick
     # (via QtWebEgine) AND before creating the QApplication instance
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
-    from OpenGL import GL  # noqa
+    if _should_preload_opengl(sys.platform):
+        from OpenGL import GL  # noqa
 except Exception:
     pass
 
@@ -329,6 +338,47 @@ def _exit_unanswered_handoff(outcome, detail):
     except Exception:
         logger.error("Could not show the already-running notice", exc_info=True)
     sys.exit(1)
+
+
+def _show_startup_splash(qt_app):
+    """Show a lightweight native splash immediately in frozen GUI builds for instant feedback."""
+    try:
+        from qt_api import QColor, QFont, QPainter, QPixmap, QSplashScreen
+
+        w, h = 360, 180
+        pix = QPixmap(w, h)
+        pix.fill(QColor("#0a0a0c"))
+        painter = QPainter(pix)
+        try:
+            painter.setPen(QColor("#242429"))
+            painter.drawRect(0, 0, w - 1, h - 1)
+            icon_path = os.path.join(info.PATH, "xdg", "zenvi.ico")
+            if not os.path.isfile(icon_path):
+                icon_path = os.path.join(info.IMAGES_PATH, "zenvi.png")
+            if os.path.isfile(icon_path):
+                logo = QPixmap(icon_path)
+                if not logo.isNull():
+                    scaled = logo.scaled(48, 48, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                    painter.drawPixmap((w - scaled.width()) // 2, 34, scaled)
+            title_font = QFont()
+            title_font.setPointSize(14)
+            title_font.setBold(True)
+            painter.setFont(title_font)
+            painter.setPen(QColor("#f5f5f7"))
+            painter.drawText(0, 92, w, 28, Qt.AlignCenter, "Zenvi")
+            sub_font = QFont()
+            sub_font.setPointSize(9)
+            painter.setFont(sub_font)
+            painter.setPen(QColor("#9a9aa6"))
+            painter.drawText(0, 126, w, 24, Qt.AlignCenter, "Starting editor...")
+        finally:
+            painter.end()
+        splash = QSplashScreen(pix, Qt.WindowStaysOnTopHint | Qt.FramelessWindowHint)
+        splash.show()
+        qt_app.processEvents()
+        return splash
+    except Exception:
+        return None
 
 
 def main():
@@ -491,6 +541,11 @@ def main():
     app.start_instance_server()
     agent_mcp_server.enable_discovery(mcp_discovery.GUI)
 
+    # Show instant visual feedback in frozen GUI builds (no console window)
+    splash = None
+    if getattr(sys, "frozen", False) and not args.headless:
+        splash = _show_startup_splash(app)
+
     # Launch GUI and start event loop.
     # MainWindow construction and the event loop are the two largest bodies of
     # code in the app; an exception escaping either used to end the process with
@@ -498,8 +553,17 @@ def main():
     try:
         gui_ready = app.gui()
     except Exception:
+        if splash is not None:
+            splash.close()
         _report_startup_failure("failed while building the main window")
         sys.exit(1)
+    finally:
+        if splash is not None:
+            win = getattr(app, "window", None)
+            if win is not None:
+                splash.finish(win)
+            else:
+                splash.close()
 
     if gui_ready:
         # Qt6 bindings expose exec(); Qt5 bindings have both exec() and exec_().

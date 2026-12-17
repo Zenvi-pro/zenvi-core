@@ -15,10 +15,11 @@ class _ClipType:
 
 def test_audio_data_shared_not_copied(monkeypatch):
     audio = [0.1] * 5000
+    rms = [0.05] * 5000
     child = {
         "id": "C1",
         "title": "x",
-        "ui": {"audio_data": audio},
+        "ui": {"audio_data": audio, "audio_data_rms": rms},
         "position": 0.0,
     }
     updates = MagicMock(data_version=1)
@@ -33,7 +34,9 @@ def test_audio_data_shared_not_copied(monkeypatch):
     assert cached is not child
     assert cached["title"] == "x"
     assert cached["ui"]["audio_data"] is audio
+    assert cached["ui"]["audio_data_rms"] is rms
 
     # A normal deepcopy would not share
     plain = copy.deepcopy(child)
     assert plain["ui"]["audio_data"] is not audio
+    assert plain["ui"]["audio_data_rms"] is not rms

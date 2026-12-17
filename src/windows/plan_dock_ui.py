@@ -44,6 +44,8 @@ class PlanDock(QDockWidget):
         self.web_view = None
         self.channel = None
         self._embed_backend = web_embed_backend()
+        self._page_loaded = False
+        self._pending_js = []
 
         self._setup_ui()
 
@@ -52,6 +54,7 @@ class PlanDock(QDockWidget):
         return os.path.join(info.PATH, "plan_ui", "plan.html")
 
     def _setup_ui(self):
+        self.setMinimumSize(280, 200)
         if self._embed_backend is None:
             label = QLabel(
                 "Qt WebEngine and Qt WebKit are unavailable.\n"
@@ -59,7 +62,13 @@ class PlanDock(QDockWidget):
             )
             label.setAlignment(Qt.AlignCenter)
             self.setWidget(label)
-            return
+
+    def _ensure_web_view(self) -> bool:
+        """Lazily create the web view on first show/load so hidden PlanDock uses zero Chromium RAM."""
+        if self.web_view is not None:
+            return True
+        if self._embed_backend is None:
+            return False
 
         self.bridge = PlanDockBridge()
         self.bridge.execute_requested.connect(self.execute_requested.emit)
@@ -81,17 +90,41 @@ class PlanDock(QDockWidget):
             self.web_view = QWebView()
             attach_webkit_window_object(self.web_view, "planDockBridge", self.bridge)
 
+        self._page_loaded = False
+        if hasattr(self.web_view, "loadFinished"):
+            self.web_view.loadFinished.connect(self._on_page_loaded)
+
         if os.path.exists(html_path):
             self.web_view.load(QUrl.fromLocalFile(html_path))
         else:
             log.error("Plan dock HTML not found: %s", html_path)
             self.web_view.setHtml("<html><body><p>Plan UI not found.</p></body></html>")
+            self._page_loaded = True
 
         self.setWidget(self.web_view)
-        self.setMinimumSize(280, 200)
+        return True
+
+    def _on_page_loaded(self, _ok=True) -> None:
+        self._page_loaded = True
+        pending = list(self._pending_js)
+        self._pending_js.clear()
+        for code in pending:
+            run_js(self.web_view, self._embed_backend, code)
+
+    def _eval_js(self, code: str) -> None:
+        if not self.web_view or not self._embed_backend:
+            return
+        if self._page_loaded:
+            run_js(self.web_view, self._embed_backend, code)
+        else:
+            self._pending_js.append(code)
+
+    def showEvent(self, event):
+        self._ensure_web_view()
+        super().showEvent(event)
 
     def load_plan(self, plan) -> None:
-        if not self.web_view or not self._embed_backend:
+        if not self._ensure_web_view():
             return
         try:
             if hasattr(plan, "to_dict"):
@@ -102,11 +135,7 @@ class PlanDock(QDockWidget):
                 plan_data = {"title": str(plan), "steps": []}
             self.current_plan = plan_data
             plan_json = json.dumps(plan_data)
-            run_js(
-                self.web_view,
-                self._embed_backend,
-                "if(window.loadPlan) window.loadPlan(%s);" % json.dumps(plan_json),
-            )
+            self._eval_js("if(window.loadPlan) window.loadPlan(%s);" % json.dumps(plan_json))
             self.show()
             self.raise_()
         except Exception as e:
@@ -115,9 +144,7 @@ class PlanDock(QDockWidget):
     def update_step_status(self, step_id: str, status: str, error: str = "") -> None:
         if not self.web_view or not self._embed_backend or not step_id:
             return
-        run_js(
-            self.web_view,
-            self._embed_backend,
+        self._eval_js(
             "if(window.updateStepStatus) window.updateStepStatus(%s, %s, %s);"
             % (json.dumps(step_id), json.dumps(status or ""), json.dumps(error or "")),
         )

@@ -72,6 +72,8 @@ class PlayheadMixin:
 
     def update_playhead_pos(self, currentFrame):
         """Callback when position is changed"""
+        if currentFrame == self.current_frame:
+            return
         self.current_frame = currentFrame
 
         # Repaint the playhead over the cached clips, not the whole timeline

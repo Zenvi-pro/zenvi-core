@@ -106,6 +106,20 @@ def get_embedder(model: str) -> Any:
         return _shared[model]
 
 
+def close_shared() -> None:
+    """Stop any running shared embedder workers without spawning new ones."""
+    with _shared_lock:
+        embedders = list(_shared.values())
+        _shared.clear()
+    for emb in embedders:
+        close = getattr(emb, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+
+
 def _unit(v: np.ndarray) -> np.ndarray:
     n = float(np.linalg.norm(v))
     return (v / n).astype(np.float32) if n > 0 else v.astype(np.float32)
@@ -169,7 +183,11 @@ class LocalEmbedder:
         if not box or not box[0]:
             self._stop()
             raise EmbedError("the search model stopped answering")
-        return json.loads(box[0])
+        try:
+            return json.loads(box[0])
+        except ValueError as exc:
+            self._stop()
+            raise EmbedError(f"the search model sent invalid output: {exc}")
 
     def _stop(self) -> None:
         proc, self._proc = self._proc, None
@@ -180,6 +198,10 @@ class LocalEmbedder:
                 proc.wait(5)
             except Exception:
                 proc.kill()
+                try:
+                    proc.wait(2)
+                except Exception:
+                    pass
 
     def start(self) -> None:
         """Start the worker now (its device is then known), unless it is already running."""

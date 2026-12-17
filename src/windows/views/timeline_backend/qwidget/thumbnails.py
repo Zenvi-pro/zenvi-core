@@ -207,7 +207,8 @@ class _ThumbnailWorker(QObject):
         self._processing = True
         try:
             while self._queue and not self._stopping:
-                clip_id, file_id, frame, generation, clear_cache = self._queue.popleft()
+                # Drain newest viewport requests first (LIFO) so scrubbing/zooming stays crisp.
+                clip_id, file_id, frame, generation, clear_cache = self._queue.pop()
                 if generation < self._current_generation:
                     continue
                 image = QImage()

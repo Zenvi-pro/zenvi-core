@@ -624,6 +624,7 @@ class AIChatWorker(QObject):
             client = get_backend_client()
 
             last_tool_result = None
+            last_tool_result_lock = threading.Lock()
 
             def on_tool_call(tool_name, tool_args, call_id):
                 """Execute a tool locally and return the result."""
@@ -665,7 +666,8 @@ class AIChatWorker(QObject):
                 # Remember the last successful tool result so we can use it
                 # if the WebSocket breaks after the tool already completed.
                 if ok:
-                    last_tool_result = result
+                    with last_tool_result_lock:
+                        last_tool_result = result
                 return result
 
             final_response = None
@@ -3314,7 +3316,7 @@ class AIChatWindow(QDockWidget):
             self._js_queue.append(code)
             if not self._js_flush_scheduled:
                 self._js_flush_scheduled = True
-                QTimer.singleShot(60, self._flush_js)
+                QTimer.singleShot(24, self._flush_js)
             return
         self._flush_js()
         self._exec_js(code, callback)
@@ -4399,10 +4401,12 @@ class AIChatWindow(QDockWidget):
         # closed or replaced must not land in the transcript now on screen.
         if not chunk or self._user_cancelled or self._token_buffer_sid != self._active_sid:
             return
-        self._run_js(
+        self._js_queue.append(
             "if(window.appendOrUpdateStreamingMessage) window.appendOrUpdateStreamingMessage(%s);"
             % json.dumps(chunk)
         )
+        # Flush immediately instead of waiting a second timer hop in _run_js
+        self._flush_js()
 
     @pyqtSlot(str)
     def _on_thinking(self, text: str):

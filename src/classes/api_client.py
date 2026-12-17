@@ -535,10 +535,9 @@ class ZenviBackendClient:
                 payload_data["project_id"] = project_id
             _ws_send({"type": "user_message", "data": payload_data})
 
-            # At most four tool calls run at once. Daemon threads, so quitting the
-            # editor never waits for a running tool; the drain below waits for
-            # them before returning when the server signals 'done'.
-            tool_slots = threading.Semaphore(4)
+            # Match backend MAX_PARALLEL_TOOLS (8) so parallel reads and background
+            # imports do not queue at 4 in the desktop client.
+            tool_slots = threading.Semaphore(8)
             tool_threads: List[threading.Thread] = []
             last_tool_result_holder: List[Optional[str]] = [None]
 

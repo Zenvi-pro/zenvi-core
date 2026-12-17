@@ -145,9 +145,10 @@ def execute_tool_rich(tool_name: str, tool_args: dict):
     # validation and before the handler sees kwargs. Editor tools were already
     # coerced by their registry, where "" is a value (name="" clears a track name).
     from classes.editor_tools import REGISTRY as _editor_tools
+    already_normalized = tool_name not in _editor_tools
     args = raw_args if tool_name in _editor_tools else normalize_args(tool_name, raw_args)
 
-    schema_err = validate_args(tool_name, args)
+    schema_err = validate_args(tool_name, args, normalized=already_normalized)
     if schema_err:
         out = ToolOutput(receipt=ToolReceipt.refused(tool_name, schema_err))
         set_last_output(out)

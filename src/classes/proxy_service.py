@@ -558,12 +558,15 @@ class ProxyService(QObject):
          if not actions:
              return False
 
+         from contextlib import nullcontext
          payload = [json.loads(action.json()) for action in actions]
-         timeline.ApplyJsonDiff(self.rewrite_json_for_preview(json.dumps(payload)))
-         try:
-             timeline.ClearAllCache(True)
-         except Exception:
-             log.debug("Optimize Preview cache clear failed", exc_info=1)
+         timeline_lock = getattr(timeline_sync, "timeline_lock", None)
+         with (timeline_lock if timeline_lock is not None else nullcontext()):
+             timeline.ApplyJsonDiff(self.rewrite_json_for_preview(json.dumps(payload)))
+             try:
+                 timeline.ClearAllCache(True)
+             except Exception:
+                 log.debug("Optimize Preview cache clear failed", exc_info=1)
          if getattr(self.win, "refreshFrameSignal", None):
              self.win.refreshFrameSignal.emit()
          return True
@@ -1232,10 +1235,8 @@ class ProxyService(QObject):
 
      def _optimize_worker_count(self):
          value = self._setting_value("optimize-preview-jobs", 1)
-         try:
-             return max(1, min(8, int(value)))
-         except (TypeError, ValueError):
-             return 1
+         from classes.system_memory import adaptive_proxy_workers
+         return adaptive_proxy_workers(value)
 
      def _thumbnail_prewarm_rate(self):
          value = self._setting_value("optimize-preview-thumbnails", 4)

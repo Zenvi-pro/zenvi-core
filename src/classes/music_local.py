@@ -273,31 +273,33 @@ def generate(engine: str, style: str, lyrics: str = "", duration: float = 30.0, 
     out = os.path.join(out_dir, "zenvi_%s_%s.mp3" % (engine, os.path.basename(work)[len(engine) + 1:]))
     models = os.path.join(home(), "models")
 
-    if engine == "ace_step":
-        req = {"caption": style, "lyrics": lyrics or "[Instrumental]", "duration": duration, "seed": seed,
-               "inference_steps": 8, "synth_model": ACE_DIT}
-        synth = [_exe("ace-synth"), "--models", models, "--vae-chunk", ACE_VAE_CHUNK, "--request"]
-        if lyrics:
-            req["lm_model"] = ACE_LM
-            _check([_exe("ace-lm"), "--models", models, "--request", _write(os.path.join(work, "song.json"), req)],
-                   work)
-            _check(synth + [os.path.join(work, "song0.json")], work)
-            rendered = os.path.join(work, "song00.mp3")
+    from classes.local_model_coordinator import heavy_model_lease
+    with heavy_model_lease(f"music_{engine}"):
+        if engine == "ace_step":
+            req = {"caption": style, "lyrics": lyrics or "[Instrumental]", "duration": duration, "seed": seed,
+                   "inference_steps": 8, "synth_model": ACE_DIT}
+            synth = [_exe("ace-synth"), "--models", models, "--vae-chunk", ACE_VAE_CHUNK, "--request"]
+            if lyrics:
+                req["lm_model"] = ACE_LM
+                _check([_exe("ace-lm"), "--models", models, "--request", _write(os.path.join(work, "song.json"), req)],
+                       work)
+                _check(synth + [os.path.join(work, "song0.json")], work)
+                rendered = os.path.join(work, "song00.mp3")
+            else:
+                _check(synth + [_write(os.path.join(work, "bed.json"), req)], work)
+                rendered = os.path.join(work, "bed0.mp3")
+            if not os.path.isfile(rendered):
+                raise MusicError("ACE-Step finished but wrote no audio")
+            os.replace(rendered, out)
         else:
-            _check(synth + [_write(os.path.join(work, "bed.json"), req)], work)
-            rendered = os.path.join(work, "bed0.mp3")
-        if not os.path.isfile(rendered):
-            raise MusicError("ACE-Step finished but wrote no audio")
-        os.replace(rendered, out)
-    else:
-        sung = _yue_lyrics_for(lyrics, duration) if lyrics else ""
-        req = {"style": style, "lyrics": sung, "cot": "full" if sung else "off", "duration": duration,
-               "lm_seed": seed, "seed": seed, "steps": YUE_STEPS, "output_format": "mp3"}
-        if sung:
-            req["abc_sampling"] = {"max_tokens": YUE_SCORE_TOKENS}
-        _check([_exe("yue-synth"), "--model", _model(YUE_MODEL), "--vae", _model(YUE_VAE),
-                "--request", _write(os.path.join(work, "song.json"), req), "--out", out,
-                "--max-seq", str(_yue_max_seq(style, sung, duration)), "--vae-core", YUE_VAE_CORE], work)
+            sung = _yue_lyrics_for(lyrics, duration) if lyrics else ""
+            req = {"style": style, "lyrics": sung, "cot": "full" if sung else "off", "duration": duration,
+                   "lm_seed": seed, "seed": seed, "steps": YUE_STEPS, "output_format": "mp3"}
+            if sung:
+                req["abc_sampling"] = {"max_tokens": YUE_SCORE_TOKENS}
+            _check([_exe("yue-synth"), "--model", _model(YUE_MODEL), "--vae", _model(YUE_VAE),
+                    "--request", _write(os.path.join(work, "song.json"), req), "--out", out,
+                    "--max-seq", str(_yue_max_seq(style, sung, duration)), "--vae-core", YUE_VAE_CORE], work)
     if not os.path.isfile(out) or os.path.getsize(out) <= 0:
         raise MusicError("%s finished but the audio file is missing or empty" % engine)
     log.info("Generated %s music: %s", engine, out)

@@ -126,9 +126,10 @@ class QueryObject:
                 memo = {}
                 ui = child.get("ui") if isinstance(child, dict) else None
                 if isinstance(ui, dict):
-                    audio = ui.get("audio_data")
-                    if isinstance(audio, list) and audio:
-                        memo[id(audio)] = audio
+                    for wave_key in ("audio_data", "audio_data_rms"):
+                        wave = ui.get(wave_key)
+                        if isinstance(wave, list) and wave:
+                            memo[id(wave)] = wave
                 cached = copy.deepcopy(child, memo)
                 object_cache[child_id] = cached
             return cached
