@@ -3193,6 +3193,9 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionRemoveTrack_trigger(self):
         log.debug('actionRemoveTrack_trigger')
 
+        if not self.selected_tracks:
+            return
+
         # Get translation function
         _ = get_app()._tr
 
@@ -3217,16 +3220,23 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
     def actionLockTrack_trigger(self):
         """Callback for locking a track"""
         log.debug('actionLockTrack_trigger')
+        if not self.selected_tracks:
+            return
         track_ops.set_track_lock(self.selected_tracks[0], True)
 
     def actionUnlockTrack_trigger(self):
         """Callback for unlocking a track"""
         log.info('actionUnlockTrack_trigger')
+        if not self.selected_tracks:
+            return
         track_ops.set_track_lock(self.selected_tracks[0], False)
 
     def actionRenameTrack_trigger(self):
         """Callback for renaming track"""
         log.info('actionRenameTrack_trigger')
+
+        if not self.selected_tracks:
+            return
 
         # Get translation function
         _ = get_app()._tr
@@ -3234,6 +3244,8 @@ class MainWindow(updates.UpdateWatcher, DockingMixin, QMainWindow):
         # Get details of track
         track_id = self.selected_tracks[0]
         selected_track = Track.get(id=track_id)
+        if not selected_track:
+            return
 
         # Find display track number
         all_tracks = get_app().project.get("layers")

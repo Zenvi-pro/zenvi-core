@@ -500,3 +500,67 @@ def test_player_worker_check_audio_device_marshals_sample_rate_update_to_gui(mon
     dispatched[0]()
     assert direct_updates == [(["sample_rate"], 44100)]
 
+
+def test_track_actions_noop_when_no_track_selected():
+    import ast
+    import textwrap
+
+    mw_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "src",
+        "windows",
+        "main_window.py",
+    )
+    with open(mw_path, encoding="utf-8") as fh:
+        source = fh.read()
+    tree = ast.parse(source)
+    lines = source.splitlines()
+
+    target_names = (
+        "actionRemoveTrack_trigger",
+        "actionLockTrack_trigger",
+        "actionUnlockTrack_trigger",
+        "actionRenameTrack_trigger",
+    )
+    methods = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name in target_names:
+            snippet = textwrap.dedent("\n".join(lines[node.lineno - 1 : node.end_lineno]))
+            methods[node.name] = snippet
+
+    assert set(methods) == set(target_names)
+
+    ops_called = []
+    ns = {
+        "log": SimpleNamespace(debug=lambda *a: None, info=lambda *a: None),
+        "get_app": lambda: SimpleNamespace(
+            _tr=lambda s: s,
+            project=SimpleNamespace(get=lambda k: [{"id": "t1", "number": 1}, {"id": "t2", "number": 2}]),
+        ),
+        "track_ops": SimpleNamespace(
+            remove_track=lambda *a, **kw: ops_called.append(("remove", a)),
+            set_track_lock=lambda *a, **kw: ops_called.append(("lock", a)),
+            rename_track=lambda *a, **kw: ops_called.append(("rename", a)),
+        ),
+        "Track": SimpleNamespace(get=lambda **kw: None),
+        "QMessageBox": SimpleNamespace(warning=lambda *a: None),
+        "QInputDialog": SimpleNamespace(getText=lambda *a, **kw: ("", False)),
+    }
+    for snippet in methods.values():
+        exec(compile(snippet, mw_path, "exec"), ns)
+
+    win = SimpleNamespace(
+        selected_tracks=[],
+        deselect_removed_item=lambda *a: None,
+        refreshFrameSignal=SimpleNamespace(emit=lambda: ops_called.append(("refresh",))),
+    )
+    for name in target_names:
+        ns[name](win)
+
+    # Also verify rename handles a stale/deleted selected track ID gracefully
+    win.selected_tracks = ["missing-track"]
+    ns["actionRenameTrack_trigger"](win)
+
+    assert ops_called == []
+
+
